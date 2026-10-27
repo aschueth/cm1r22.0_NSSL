@@ -1,0 +1,9 @@
+
+
+  2D simulation of a gravity current/cold pool in a sheared environment. 
+
+  Based on the "optimal state" case in Bryan and Rotunno (2014), 
+  doi:10.1175/JAS-D-13-0156.1
+
+  See the iinit=14 section of init3d.F to change settings.
+

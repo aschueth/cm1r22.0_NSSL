@@ -1,0 +1,8 @@
+ *  Header:   lsnudge_time1 (s)   lsnudge_time2 (s)
+                     0.0                1.0e30 
+ *  Profile.   Note: values will be ignored if nudging for that variable is off.
+ *    z (m)   theta (K)    qv (g/kg)  u (m/s, grnd-reltv) v (m/s, grnd-reltv)
+       0.0000     300.0500   20.475023     -13.8600       0.0000
+    2250.0000     300.0500   20.475023     -13.8600       0.0000
+    3000.0000     300.1500   20.404547       2.1400       0.0000
+  100000.0000     300.1500   20.404547       2.1400       0.0000

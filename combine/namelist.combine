@@ -1,0 +1,10 @@
+
+ &combine
+ ctlname           =   'cm1out_s.ctl',    ! name of descriptor file (cm1out_s.ctl, cm1out_u.ctl, ...)
+ nstart            =       1,             ! first time 
+ nend              =       9,             ! final time
+ ninc              =       1,             ! increment
+ output_netcdf     =     .false.,         ! write output in netcdf format?   (.true. or .false.)
+ output_compress   =     .true. ,         ! if netcdf format, use compression?  (.true. or. .false.)
+ /
+

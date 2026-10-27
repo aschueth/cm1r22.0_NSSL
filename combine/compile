@@ -1,0 +1,29 @@
+#!/bin/csh 
+
+#
+#  Extremely simple compile script for the combine.F program.
+#
+#  Un-comment one of the lines below, based on which compiler you will use. 
+#  (note: you do not need to compile this code with the same compiler
+#   or settings that you used for CM1)
+#
+#  Last modified 9 September 2026
+#  Developed for cm1r22.0
+#  Works on NCAR's derecho & casper
+#
+#  Note: assumes access to netcdf; make sure you have the NETCDF environment 
+#  variable set.  (On derecho/casper, simply type "module load netcdf")
+#
+
+
+# intel:   (on casper/derecho, you may need to type "module load intel" before compiling)
+#ifx -free -assume byterecl -O2 -fp-model precise -ftz -no-fma -I${NETCDF}/include -L${NETCDF}/lib -lnetcdf -lnetcdff  combine.F
+
+
+#gfortran:   (on casper/derecho, you may need to type "module load gcc" before compiling)
+#gfortran -ffree-form -ffree-line-length-none -O2 -finline-functions  -I${NETCDF}/include -L${NETCDF}/lib -lnetcdff   combine.F
+
+
+#nvhpc:   (on casper/derecho, you may need to type "module load nvhpc")
+#nvfortran -Mfree -O2 -Ktrap=none -I${NETCDF}/include -L${NETCDF}/lib -lnetcdff  combine.F
+

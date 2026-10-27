@@ -1,0 +1,54 @@
+
+Brief User's Guide to the "interpolate on restart" option in CM1
+
+Last updated:  18 October 2025
+
+-------------------------------------------------------------------------
+Background:
+
+Starting with cm1r21.0, users can change the resolution on a restart. 
+This process is started automatically when the code recognizes that the 
+current grid is different from the grid saved in the restart file. 
+
+IMPORTANT NOTE:
+The new domain must be equal in size, or smaller than, the domain from the 
+previous simulation.  In other words, you cannot make the domain larger in 
+any direction on a restart. 
+
+Note: this option only works for restart_format=1 (binary-format output files)
+at the moment. 
+
+Note: this option is new and has not been extensively tested, so please send 
+questions and bug fixes to the email address below if you find an issue. 
+
+-------------------------------------------------------------------------
+Frequently asked questions:
+
+Can I change to higher resolution? 
+  - Yes
+
+Can I change to lower resolution? 
+  - Yes
+
+Do I need to set something in the namelist to interpolate on a restart? 
+  - No.  The code auto-detects a change in grid, and will automatically 
+    interpolate to the new grid. 
+
+Can I change physical parameterizations while also changing resolution? 
+  - Sometimes.  It is possible to change pbl parameterizations.  It is 
+    also possible to change from cm1setup=2 (mesoscale modeling with a 
+    PBL parameterization) to cm1setup=1 (large-eddy simulation, LES). 
+    Many other options are also possible.
+  - But, some changes are not possible, like changing a microphysics 
+    parameterization.  Because of different assumptions and choices in 
+    microphysics schemes, it is difficult to generalize the process to 
+    change a microphysics option on a restart. 
+
+What kind of interpolation algorithm is used? 
+  - It is a simple linear interpolation algorithm.
+
+-------------------------------------------------------------------------
+
+Questions, comments, suggestions?  Submit a post in the CM1 section of 
+https://forum.mmm.ucar.edu/
+

@@ -1,0 +1,54 @@
+
+Brief User's Guide to "combine" utility in CM1
+
+Last updated:  18 October 2025
+
+-------------------------------------------------------------------------
+Background:
+
+If you use output_format = 3 or 4 with CM1, the output is written in 
+multiple files, based on domain decomposition.  To combine these files 
+back into one file, which can then be used for visualization or analysis, 
+you can use the "combine" utility.  
+
+This code is fairly new, and it hasn't been extensively tested.  But you 
+are welcome to try it.  
+
+The code is located in the "combine" subdirectory with CM1.  
+There are three files:
+
+  combine.F  -  A fortran code.
+
+  compile  -  A very simple/crude csh script to compile the code.
+              (Sorry, only a few machine architectures are supported
+               right now.)
+
+  namelist.combine  -  A namelist file with the folloing options:
+
+
+    NAMELIST options:
+
+         ctlname  -  The name of the (grads-format) descriptor file. 
+                     (e.g., cm1out_s.ctl, or cm1out_u.ctl, etc)
+
+         nstart   -  The first time to process
+
+         nend     -  The final time to process
+
+         ninc     -  Increment  
+
+             Example:  nstart = 1, nend = 5, ninc = 2 will process
+                       files 1, 3, and 5
+
+         output_netcdf  -  (.true. or .false.)  Writes files in 
+                           netcdf format. 
+
+         output_compress  -  When output_netcdf = .true., uses 
+                             compression. 
+
+
+-------------------------------------------------------------------------
+
+Questions, comments, suggestions?  Submit a post in the CM1 section of 
+https://forum.mmm.ucar.edu/
+
