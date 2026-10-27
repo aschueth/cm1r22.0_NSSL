@@ -1,0 +1,10 @@
+
+  Idealized tornado, 3D, using large-eddy simulation (LES). 
+
+  Based mostly on Bryan et al. (2017, doi:10.1175/MWR-D-16-0339.1)
+  but uses a newly developed eddy recycling technique (instead of 
+  the "eddy injection" technique). 
+
+
+  See settings in the param22 and param23 sections of namelist.input
+
