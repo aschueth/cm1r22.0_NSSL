@@ -129,6 +129,7 @@
  hour    =       21,
  minute  =       38,
  second  =       00,
+ slant_sw =       0,
  /
 
  &param12

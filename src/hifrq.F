@@ -907,7 +907,7 @@
 
       !c-c-c-c-c-c-c-c-c-c
 
-    IF( radopt.eq.2 )THEN
+    IF( radopt.ge.2 )THEN
       nvar = nvar+1
       varname(nvar) = 'lwupt'
       vardesc(nvar) = 'lw flux, upward, top of atmosphere (OLR)'
@@ -919,7 +919,7 @@
 
       !c-c-c-c-c-c-c-c-c-c
 
-    IF( radopt.eq.2 )THEN
+    IF( radopt.ge.2 )THEN
       nvar = nvar+1
       varname(nvar) = 'lwdnt'
       vardesc(nvar) = 'lw flux, downward, top of atmosphere'
@@ -931,7 +931,7 @@
 
       !c-c-c-c-c-c-c-c-c-c
 
-    IF( radopt.eq.2 )THEN
+    IF( radopt.ge.2 )THEN
       nvar = nvar+1
       varname(nvar) = 'lwupb'
       vardesc(nvar) = 'lw flux, upward, bottom of atmosphere'
@@ -943,7 +943,7 @@
 
       !c-c-c-c-c-c-c-c-c-c
 
-    IF( radopt.eq.2 )THEN
+    IF( radopt.ge.2 )THEN
       nvar = nvar+1
       varname(nvar) = 'lwdnb'
       vardesc(nvar) = 'lw flux, downward, bottom of atmosphere'
@@ -955,7 +955,7 @@
 
       !c-c-c-c-c-c-c-c-c-c
 
-    IF( radopt.eq.2 )THEN
+    IF( radopt.ge.2 )THEN
       nvar = nvar+1
       varname(nvar) = 'swupt'
       vardesc(nvar) = 'sw flux, upward, top of atmosphere'
@@ -967,7 +967,7 @@
 
       !c-c-c-c-c-c-c-c-c-c
 
-    IF( radopt.eq.2 )THEN
+    IF( radopt.ge.2 )THEN
       nvar = nvar+1
       varname(nvar) = 'swdnt'
       vardesc(nvar) = 'sw flux, downward, top of atmosphere'
@@ -979,7 +979,7 @@
 
       !c-c-c-c-c-c-c-c-c-c
 
-    IF( radopt.eq.2 )THEN
+    IF( radopt.ge.2 )THEN
       nvar = nvar+1
       varname(nvar) = 'swupb'
       vardesc(nvar) = 'sw flux, upward, bottom of atmosphere'
@@ -991,7 +991,7 @@
 
       !c-c-c-c-c-c-c-c-c-c
 
-    IF( radopt.eq.2 )THEN
+    IF( radopt.ge.2 )THEN
       nvar = nvar+1
       varname(nvar) = 'swdnb'
       vardesc(nvar) = 'sw flux, downward, bottom of atmosphere'
@@ -1003,7 +1003,7 @@
 
       !c-c-c-c-c-c-c-c-c-c
 
-    IF( radopt.eq.2 )THEN
+    IF( radopt.ge.2 )THEN
       nvar = nvar+1
       varname(nvar) = 'lwuptc'
       vardesc(nvar) = 'lw flux, upward, top of atmosphere - clear sky'
@@ -1015,7 +1015,7 @@
 
       !c-c-c-c-c-c-c-c-c-c
 
-    IF( radopt.eq.2 )THEN
+    IF( radopt.ge.2 )THEN
       nvar = nvar+1
       varname(nvar) = 'lwdntc'
       vardesc(nvar) = 'lw flux, downward, top of atmosphere - clear sky'
@@ -1027,7 +1027,7 @@
 
       !c-c-c-c-c-c-c-c-c-c
 
-    IF( radopt.eq.2 )THEN
+    IF( radopt.ge.2 )THEN
       nvar = nvar+1
       varname(nvar) = 'lwupbc'
       vardesc(nvar) = 'lw flux, upward, bottom of atmosphere - clear sky'
@@ -1039,7 +1039,7 @@
 
       !c-c-c-c-c-c-c-c-c-c
 
-    IF( radopt.eq.2 )THEN
+    IF( radopt.ge.2 )THEN
       nvar = nvar+1
       varname(nvar) = 'lwdnbc'
       vardesc(nvar) = 'lw flux, downward, bottom of atmosphere - clear sky'
@@ -1051,7 +1051,7 @@
 
       !c-c-c-c-c-c-c-c-c-c
 
-    IF( radopt.eq.2 )THEN
+    IF( radopt.ge.2 )THEN
       nvar = nvar+1
       varname(nvar) = 'swuptc'
       vardesc(nvar) = 'sw flux, upward, top of atmosphere - clear sky'
@@ -1063,7 +1063,7 @@
 
       !c-c-c-c-c-c-c-c-c-c
 
-    IF( radopt.eq.2 )THEN
+    IF( radopt.ge.2 )THEN
       nvar = nvar+1
       varname(nvar) = 'swdntc'
       vardesc(nvar) = 'sw flux, downward, top of atmosphere - clear sky'
@@ -1075,7 +1075,7 @@
 
       !c-c-c-c-c-c-c-c-c-c
 
-    IF( radopt.eq.2 )THEN
+    IF( radopt.ge.2 )THEN
       nvar = nvar+1
       varname(nvar) = 'swupbc'
       vardesc(nvar) = 'sw flux, upward, bottom of atmosphere - clear sky'
@@ -1087,7 +1087,7 @@
 
       !c-c-c-c-c-c-c-c-c-c
 
-    IF( radopt.eq.2 )THEN
+    IF( radopt.ge.2 )THEN
       nvar = nvar+1
       varname(nvar) = 'swdnbc'
       vardesc(nvar) = 'sw flux, downward, bottom of atmosphere - clear sky'

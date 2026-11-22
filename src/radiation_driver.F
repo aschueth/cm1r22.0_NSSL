@@ -38,6 +38,9 @@
                                    ncosss,nfdirir,nfdifir,nfdirpar,nfdifpar
       use module_ra_rrtmg_lw , only : rrtmg_lwrad
       use module_ra_rrtmg_sw , only : rrtmg_swrad
+#ifdef RRTMGP
+      use rad_rrtmgp_module, only : rrtmgp_cm1_run
+#endif
 
       implicit none
 
@@ -323,7 +326,7 @@
 
         !-----     RRTMG scheme     ----!
 
-      ELSEIF( radopt.eq.2 )THEN  rad_opt
+      ELSEIF( radopt.eq.2 .or. radopt.eq.3 )THEN  rad_opt   ! RRTMG (2) or RTE+RRTMGP (3)
 
           !$omp parallel do default(shared)   &
           !$omp private(i,j,k)
@@ -657,6 +660,8 @@
       !       qi is stored in dum9
       !       qc is stored in dum10
 
+        rrtmg_or_rrtmgp:  &
+        IF( radopt.eq.2 )THEN
              if(myid.eq.0) print *,'  rrtmg_lwrad '
              CALL RRTMG_LWRAD(                                      &
                   RTHRATENLW=lwten,lwtenc=lwtenc,                   &
@@ -756,6 +761,23 @@
                      xcoszen=coszen,yr=yr,julian=julian,mp_physics=mp_physics,co2out=co2out ) ! jararias 2013/08/14
 
             if( nstep.le.1 .and. myid.eq.0 ) print *,'  co2 = ',co2out
+        ELSE  rrtmg_or_rrtmgp
+#ifdef RRTMGP
+             ! RTE+RRTMGP:  computes lw and sw together
+             ! NOTE: qs is stored in dum7, qi in dum9, qc in dum10
+             if(myid.eq.0) print *,'  rrtmgp '
+             call rrtmgp_cm1_run(zf,xf,yf,prs,dum1,dum3,dum2,tsk,qa(ib,jb,kb,nqv),dum10,dum9,dum7,cldfra,  &
+                    effc,effi,effs,has_reqc,has_reqi,has_reqs,emiss,albd,                          &
+                    coszen,solcon,o30,                                                              &
+                    lwten,swten,lwtenc,swtenc,                                                      &
+                    lwupt,lwuptc,lwdnt,lwdntc,lwupb,lwupbc,lwdnb,lwdnbc,                            &
+                    swupt,swuptc,swdnt,swdntc,swupb,swupbc,swdnb,swdnbc,                            &
+                    lwcf,swcf,glw,gsw,olr,coszr,swddir,swddni,swddif)
+#else
+             print *,'  radopt=3 requires CM1 built with RTE+RRTMGP (-DRRTMGP)'
+             call stopcm1
+#endif
+        ENDIF  rrtmg_or_rrtmgp
 
         IF( eqtset.eq.2 )THEN
           ! for Bryan-Fritsch equation set:

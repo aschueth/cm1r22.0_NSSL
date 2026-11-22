@@ -355,7 +355,7 @@
           enddo
           enddo
 
-          if( radopt.eq.2 )then
+          if( radopt.ge.2 )then
             has_reqc = 1
             has_reqi = 1
             has_reqs = 1
@@ -428,7 +428,7 @@
             enddo
             enddo
           ENDIF
-          if( radopt.eq.2 )then
+          if( radopt.ge.2 )then
             !$omp parallel do default(shared)  &
             !$omp private(i,j,k)
             do k=1,nk
@@ -810,7 +810,7 @@
           enddo
           enddo
 
-          if( radopt.eq.2 )then
+          if( radopt.ge.2 )then
             has_reqc = 1
             has_reqi = 1
             has_reqs = 1
