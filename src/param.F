@@ -1086,22 +1086,23 @@
         restart_filetype = 2
       ENDIF
       !-----
-!#ifdef NETCDF
-!      IF( restart_format.eq.2 .and. restart_filetype.ge.3 )THEN
-!        if(myid.eq.0)then
-!        print *,'  -------------------------------- '
-!        print *
-!        print *,'  netcdf-format restart file: '
-!        print *
-!        print *,'  restart_filetype >= 3 not available '
-!        print *
-!        print *,'  ... setting restart_filetype to 2 ... '
-!        print *
-!        print *,'  -------------------------------- '
-!        endif
-!        restart_filetype = 2
-!      ENDIF
-!#endif
+#ifdef NETCDF
+      IF( restart_format.eq.2 .and. restart_filetype.ne.2 )THEN
+        if(myid.eq.0)then
+        print *,'  -------------------------------- '
+        print *
+        print *,'  netcdf-format restart file: '
+        print *
+        print *,'  only restart_filetype = 2 is available '
+        print *,'  (one file per restart time, written by processor 0) '
+        print *
+        print *,'  ... setting restart_filetype to 2 ... '
+        print *
+        print *,'  -------------------------------- '
+        endif
+        restart_filetype = 2
+      ENDIF
+#endif
       !-----
       IF( idopbl .and. (ipbl.eq.1.or.ipbl.eq.3.or.ipbl.eq.4.or.ipbl.eq.5.or.ipbl.eq.6) .and. abs(l_inf).gt.1.0e-6 )THEN
         if(myid.eq.0)then
@@ -1348,13 +1349,12 @@
 !  begin fatal checks  (ie, model stops)
 
       !-----
-      IF( restart_format.eq.2 )THEN
+      IF( restart_format.ne.1 .and. restart_format.ne.2 )THEN
         if(myid.eq.0)then
         print *
         print *,'  restart_format = ',restart_format
         print *
-        print *,'  For this version of CM1, restart_format must be 1 '
-        print *,'    (for now; will be fixed at some point) '
+        print *,'  restart_format must be 1 (binary) or 2 (netcdf) '
         print *
         print *,'   stopping model .... '
         print *

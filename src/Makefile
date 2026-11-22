@@ -158,6 +158,7 @@ SRC   = constants.F \
 	turbnba.F \
 	domaindiag.F \
 	writeout.F \
+	restart_nc.F \
 	restart_write.F \
 	restart_read.F \
 	writeout_nc.F \
@@ -271,8 +272,9 @@ pdcomp.o: constants.o input.o poiss.o ib_module.o
 poiss.o: input.o singleton.o
 radiation_driver.o: constants.o input.o bc.o radtrns3d.o module_ra_etc.o module_ra_rrtmg_lw.o module_ra_rrtmg_sw.o
 radtrns3d.o: irrad3d.o sorad3d.o radlib3d.o
-restart_write.o: input.o writeout_nc.o lsnudge.o
-restart_read.o: input.o writeout_nc.o lsnudge.o goddard.o lfoice.o bc.o comm.o
+restart_nc.o: 
+restart_write.o: input.o writeout_nc.o lsnudge.o restart_nc.o
+restart_read.o: input.o writeout_nc.o lsnudge.o goddard.o lfoice.o bc.o comm.o restart_nc.o
 sfcphys.o: constants.o input.o cm1libs.o
 solve1.o: constants.o input.o bc.o diff2.o turbtend.o testcase_simple_phys.o eddy_recycle.o lsnudge.o
 solve2.o: constants.o input.o bc.o comm.o adv.o sound.o sounde.o soundns.o soundcb.o anelp.o misclibs.o module_mp_nssl_2mom.o ib_module.o

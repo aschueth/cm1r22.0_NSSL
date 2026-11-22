@@ -1,5 +1,6 @@
   MODULE restart_write_module
 
+  use restart_nc_module
   implicit none
 
   private
@@ -171,7 +172,7 @@
 #ifdef NETCDF
       integer :: varid,ncstatus
 #endif
-      integer :: in_file,num
+      integer :: in_file,num,rfmt
       logical :: openrst,opens,openu,openv,openw,openinfo
       logical :: doinfo
 
@@ -193,7 +194,36 @@
 
 101 format(i6.6)
 
-  IF( restart_format.eq.1 )THEN
+  IF( restart_format.eq.2 .and. restart_filetype.ne.2 )THEN
+    if( myid.eq.0 )then
+      print *
+      print *,'  netcdf restart files (restart_format = 2) require restart_filetype = 2 '
+      print *
+    endif
+    call stopcm1
+  ENDIF
+
+  IF( restart_format.eq.2 )THEN
+    ! netcdf format:  one file per restart time, written by processor 0.
+    ! (All other logic below is the same as for binary files; see restart_nc.F)
+    IF(myid.eq.0)THEN
+      do i=1,maxstring
+        fname(i:i) = ' '
+      enddo
+      fname = 'cm1rst_XXXXXX.nc'
+      write(fname(8:13),101) nrst
+      if(dowr) write(outfile,*)
+      if(dowr) write(outfile,*) '  Writing to netcdf restart file!'
+      if(dowr) write(outfile,*) '  fname=',fname
+      if(dowr) write(outfile,*)
+      call rnc_create(fname)
+      orecs = 1
+      orecu = 1
+      orecv = 1
+      orecw = 1
+    ENDIF
+
+  ELSEIF( restart_format.eq.1 )THEN
     ! unformatted direct-access (grads) format:
 
   IF( restart_filetype.eq.1 )THEN
@@ -403,31 +433,6 @@
     stop 12388
   ENDIF
 
-#ifdef NETCDF
-  ELSEIF( restart_format.eq.2 )THEN
-    ! netcdf format:
-
-    ! broken (at the moment)
-
-    if( myid.eq.0 )then
-      print *
-      print *,'      restart_format = ',restart_format
-      print *
-      print *,'  netcdf-format restart files are not available right now '
-      print *,'    (but will be fixed someday soon)   '
-      print *
-    endif
-#ifdef MPI
-    call MPI_BARRIER (MPI_COMM_WORLD,ierr)
-#endif
-    call stopcm1
-
-!    if( myid.eq.0 )then
-!      call     restart_prelim(nrst,ncid,mtime,xfref,yfref,zh,zf,sigma,sigmaf,  &
-!                              qname,num_soil_layers,nrad2d,dat2(1,1),dat2(1,2),dum1(ib,jb,kb),time_index)
-!    endif
-
-#endif
   ELSE
 
     if( myid.eq.0 )then
@@ -444,40 +449,42 @@
 
   ENDIF
 
+      rfmt = 1   ! netcdf files use the same record-based logic (see restart_nc.F)
+
 !---------------------------------------------------------------
 ! metadata:
 
-  IF( restart_format.eq.1 )THEN
+  IF( rfmt.eq.1 )THEN
 
     if(myid.eq.0)then
       ! only processor 0 does this:
-      write(rstfile) cm1rversion
-      write(rstfile) confignum
-      write(rstfile) nx
-      write(rstfile) ny
-      write(rstfile) nz
-      write(rstfile) ngxy
+      call hdr_put(rstfile,'cm1rversion',cm1rversion)
+      call hdr_put(rstfile,'confignum',confignum)
+      call hdr_put(rstfile,'nx',nx)
+      call hdr_put(rstfile,'ny',ny)
+      call hdr_put(rstfile,'nz',nz)
+      call hdr_put(rstfile,'ngxy',ngxy)
       print *,'  nx,ny,nz,ngxy = ',nx,ny,nz,ngxy
-      write(rstfile) restart_filetype
-      write(rstfile) numprocs
-      write(rstfile) ppnode
-      write(rstfile) nodes
+      call hdr_put(rstfile,'restart_filetype',restart_filetype)
+      call hdr_put(rstfile,'numprocs',numprocs)
+      call hdr_put(rstfile,'ppnode',ppnode)
+      call hdr_put(rstfile,'nodes',nodes)
     endif
 
     if( dorstfile )then
-      write(rstfile) myi1
-      write(rstfile) myi2
-      write(rstfile) myj1
-      write(rstfile) myj2
+      call hdr_put(rstfile,'myi1',myi1)
+      call hdr_put(rstfile,'myi2',myi2)
+      call hdr_put(rstfile,'myj1',myj1)
+      call hdr_put(rstfile,'myj2',myj2)
       if(myid.eq.0) print *,'  myi1,myi2 = ',myi1,myi2
       if(myid.eq.0) print *,'  myj1,myj2 = ',myj1,myj2
       if( restart_filetype.eq.4 )then
         do n=1,ppnode-1
           if(myid.eq.0) print *,'  n = ',n
-          write(rstfile) myi1p(myid+n)
-          write(rstfile) myi2p(myid+n)
-          write(rstfile) myj1p(myid+n)
-          write(rstfile) myj2p(myid+n)
+          call hdr_put(rstfile,'myi1p',myi1p(myid+n))
+          call hdr_put(rstfile,'myi2p',myi2p(myid+n))
+          call hdr_put(rstfile,'myj1p',myj1p(myid+n))
+          call hdr_put(rstfile,'myj2p',myj2p(myid+n))
           if(myid.eq.0) print *,'  myi1,myi2 = ',myi1p(myid+n),myi2p(myid+n)
           if(myid.eq.0) print *,'  myj1,myj2 = ',myj1p(myid+n),myj2p(myid+n)
         enddo
@@ -486,35 +493,33 @@
 
     IF(myid.eq.0)THEN
       ! only processor 0 does this:
-      write(rstfile) noutstat
-      write(rstfile) nout2ds
-      write(rstfile) nout3ds
-      write(rstfile) nout3du
-      write(rstfile) nout3dv
-      write(rstfile) nout3dw
-      write(rstfile) nout3dxv
-      write(rstfile) nout3dyv
-      write(rstfile) nout3dzv
-      write(rstfile) noutdiags
-      write(rstfile) noutdiagw
-      write(rstfile) noutazims
-      write(rstfile) noutazimw
-      write(rstfile) noutparcel
-      write(rstfile) nouthifrq
-      write(rstfile) nconfig
+      call hdr_put(rstfile,'noutstat',noutstat)
+      call hdr_put(rstfile,'nout2ds',nout2ds)
+      call hdr_put(rstfile,'nout3ds',nout3ds)
+      call hdr_put(rstfile,'nout3du',nout3du)
+      call hdr_put(rstfile,'nout3dv',nout3dv)
+      call hdr_put(rstfile,'nout3dw',nout3dw)
+      call hdr_put(rstfile,'nout3dxv',nout3dxv)
+      call hdr_put(rstfile,'nout3dyv',nout3dyv)
+      call hdr_put(rstfile,'nout3dzv',nout3dzv)
+      call hdr_put(rstfile,'noutdiags',noutdiags)
+      call hdr_put(rstfile,'noutdiagw',noutdiagw)
+      call hdr_put(rstfile,'noutazims',noutazims)
+      call hdr_put(rstfile,'noutazimw',noutazimw)
+      call hdr_put(rstfile,'noutparcel',noutparcel)
+      call hdr_put(rstfile,'nouthifrq',nouthifrq)
+      call hdr_put(rstfile,'nconfig',nconfig)
 
-      write(rstfile) wbc
-      write(rstfile) ebc
-      write(rstfile) sbc
-      write(rstfile) nbc
-      write(rstfile) bbc
-      write(rstfile) tbc
-      write(rstfile) ptype
-      write(rstfile) ipbl
-      write(rstfile) sfcmodel
-      write(rstfile) sgsmodel
-
-
+      call hdr_put(rstfile,'wbc',wbc)
+      call hdr_put(rstfile,'ebc',ebc)
+      call hdr_put(rstfile,'sbc',sbc)
+      call hdr_put(rstfile,'nbc',nbc)
+      call hdr_put(rstfile,'bbc',bbc)
+      call hdr_put(rstfile,'tbc',tbc)
+      call hdr_put(rstfile,'ptype',ptype)
+      call hdr_put(rstfile,'ipbl',ipbl)
+      call hdr_put(rstfile,'sfcmodel',sfcmodel)
+      call hdr_put(rstfile,'sgsmodel',sgsmodel)
 
 
 
@@ -523,11 +528,11 @@
 
 
 
-      write(rstfile) (maxx-minx)
-      write(rstfile) (maxy-miny)
-      write(rstfile) maxz
 
 
+      call hdr_put(rstfile,'maxx_minus_minx',(maxx-minx))
+      call hdr_put(rstfile,'maxy_minus_miny',(maxy-miny))
+      call hdr_put(rstfile,'maxz',maxz)
 
 
 
@@ -542,253 +547,83 @@
 
 
 
-      write(rstfile) nstep
-      write(rstfile) srec
-      write(rstfile) sirec
-      write(rstfile) urec
-      write(rstfile) vrec
-      write(rstfile) wrec
-      write(rstfile) nrec
-      write(rstfile) mrec
-      write(rstfile) prec
-      write(rstfile) trecs
-      write(rstfile) trecw
-      write(rstfile) arecs
-      write(rstfile) arecw
-      write(rstfile) mvrec
-      write(rstfile) nwrite
-      write(rstfile) nwritet
-      write(rstfile) nwritea
-      write(rstfile) nwritemv
-      write(rstfile) nwriteh
-      write(rstfile) nrst
-      write(rstfile) nstatout
-      write(rstfile) ndt
-      write(rstfile) icenter
-      write(rstfile) jcenter
-      write(rstfile) output_format
-      write(rstfile) output_filetype
-      write(rstfile) dt
-      write(rstfile) dtlast
-      write(rstfile) xcenter
-      write(rstfile) ycenter
-      write(rstfile) umove
-      write(rstfile) vmove
-      write(rstfile) umovesfc
-      write(rstfile) vmovesfc
-      write(rstfile) umovem1
-      write(rstfile) vmovem1
-      write(rstfile) umovem2
-      write(rstfile) vmovem2
-      write(rstfile) domainlocx
-      write(rstfile) domainlocy
-      write(rstfile) adaptmovetim
-      write(rstfile) cflmax
-      write(rstfile) mtime
-      write(rstfile) stattim
-      write(rstfile) taptim
-      write(rstfile) rsttim
-      write(rstfile) radtim
-      write(rstfile) prcltim
-      write(rstfile) restart_time
-      write(rstfile) spinup_t2p
-      write(rstfile) adt
-      write(rstfile) adtlast
-      write(rstfile) acfl
-      write(rstfile) dbldt
-      write(rstfile) mass1
-      write(rstfile) avgsfcu
-      write(rstfile) avgsfcv
-      write(rstfile) avgsfcs
-      write(rstfile) avgsfcsu
-      write(rstfile) avgsfcsv
-      write(rstfile) avgsfct
-      write(rstfile) avgsfcq
-      write(rstfile) avgsfcp
-      write(rstfile) xhref
-      write(rstfile) xfref
-      write(rstfile) yhref
-      write(rstfile) yfref
-      write(rstfile) sigma
-      write(rstfile) sigmaf
+
+
+      call hdr_put(rstfile,'nstep',nstep)
+      call hdr_put(rstfile,'srec',srec)
+      call hdr_put(rstfile,'sirec',sirec)
+      call hdr_put(rstfile,'urec',urec)
+      call hdr_put(rstfile,'vrec',vrec)
+      call hdr_put(rstfile,'wrec',wrec)
+      call hdr_put(rstfile,'nrec',nrec)
+      call hdr_put(rstfile,'mrec',mrec)
+      call hdr_put(rstfile,'prec',prec)
+      call hdr_put(rstfile,'trecs',trecs)
+      call hdr_put(rstfile,'trecw',trecw)
+      call hdr_put(rstfile,'arecs',arecs)
+      call hdr_put(rstfile,'arecw',arecw)
+      call hdr_put(rstfile,'mvrec',mvrec)
+      call hdr_put(rstfile,'nwrite',nwrite)
+      call hdr_put(rstfile,'nwritet',nwritet)
+      call hdr_put(rstfile,'nwritea',nwritea)
+      call hdr_put(rstfile,'nwritemv',nwritemv)
+      call hdr_put(rstfile,'nwriteh',nwriteh)
+      call hdr_put(rstfile,'nrst',nrst)
+      call hdr_put(rstfile,'nstatout',nstatout)
+      call hdr_put(rstfile,'ndt',ndt)
+      call hdr_put(rstfile,'icenter',icenter)
+      call hdr_put(rstfile,'jcenter',jcenter)
+      call hdr_put(rstfile,'output_format',output_format)
+      call hdr_put(rstfile,'output_filetype',output_filetype)
+      call hdr_put(rstfile,'dt',dt)
+      call hdr_put(rstfile,'dtlast',dtlast)
+      call hdr_put(rstfile,'xcenter',xcenter)
+      call hdr_put(rstfile,'ycenter',ycenter)
+      call hdr_put(rstfile,'umove',umove)
+      call hdr_put(rstfile,'vmove',vmove)
+      call hdr_put(rstfile,'umovesfc',umovesfc)
+      call hdr_put(rstfile,'vmovesfc',vmovesfc)
+      call hdr_put(rstfile,'umovem1',umovem1)
+      call hdr_put(rstfile,'vmovem1',vmovem1)
+      call hdr_put(rstfile,'umovem2',umovem2)
+      call hdr_put(rstfile,'vmovem2',vmovem2)
+      call hdr_put(rstfile,'domainlocx',domainlocx)
+      call hdr_put(rstfile,'domainlocy',domainlocy)
+      call hdr_put(rstfile,'adaptmovetim',adaptmovetim)
+      call hdr_put(rstfile,'cflmax',cflmax)
+      call hdr_put(rstfile,'mtime',mtime)
+      call hdr_put(rstfile,'stattim',stattim)
+      call hdr_put(rstfile,'taptim',taptim)
+      call hdr_put(rstfile,'rsttim',rsttim)
+      call hdr_put(rstfile,'radtim',radtim)
+      call hdr_put(rstfile,'prcltim',prcltim)
+      call hdr_put(rstfile,'restart_time',restart_time)
+      call hdr_put(rstfile,'spinup_t2p',spinup_t2p)
+      call hdr_put(rstfile,'adt',adt)
+      call hdr_put(rstfile,'adtlast',adtlast)
+      call hdr_put(rstfile,'acfl',acfl)
+      call hdr_put(rstfile,'dbldt',dbldt)
+      call hdr_put(rstfile,'mass1',mass1)
+      call hdr_put(rstfile,'avgsfcu',avgsfcu)
+      call hdr_put(rstfile,'avgsfcv',avgsfcv)
+      call hdr_put(rstfile,'avgsfcs',avgsfcs)
+      call hdr_put(rstfile,'avgsfcsu',avgsfcsu)
+      call hdr_put(rstfile,'avgsfcsv',avgsfcsv)
+      call hdr_put(rstfile,'avgsfct',avgsfct)
+      call hdr_put(rstfile,'avgsfcq',avgsfcq)
+      call hdr_put(rstfile,'avgsfcp',avgsfcp)
+      call hdr_put(rstfile,'xhref',xhref)
+      call hdr_put(rstfile,'xfref',xfref)
+      call hdr_put(rstfile,'yhref',yhref)
+      call hdr_put(rstfile,'yfref',yfref)
+      call hdr_put(rstfile,'sigma',sigma)
+      call hdr_put(rstfile,'sigmaf',sigmaf)
       print *
       print *,'  Depth of domain: '
       print *,'  sigma = ',sigma(1),sigma(nz)
       print *,'  sigmaf = ',sigmaf(1),sigmaf(nz+1)
       print *
     ENDIF
-#ifdef NETCDF
-  ELSEIF( restart_format.eq.2 )THEN
-
-    call disp_err( nf90_inq_varid(ncid,"cm1rversion",varid) , .true. )
-    call disp_err( nf90_put_var(ncid,varid,cm1rversion,(/time_index/)) , .true. )
-
-    IF(myid.eq.0)THEN
-
-      call disp_err( nf90_inq_varid(ncid,"nstep",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,nstep,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"srec",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,srec,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"sirec",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,sirec,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"urec",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,urec,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"vrec",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,vrec,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"wrec",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,wrec,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"nrec",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,nrec,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"mrec",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,mrec,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"prec",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,prec,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"trecs",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,trecs,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"trecw",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,trecw,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"arecs",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,arecs,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"arecw",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,arecw,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"mvrec",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,mvrec,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"nwrite",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,nwrite,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"nwritet",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,nwritet,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"nwritea",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,nwritea,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"nwritemv",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,nwritemv,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"nwriteh",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,nwriteh,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"nrst",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,nrst,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"nstatout",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,nstatout,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"ndt",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,ndt,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"icenter",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,icenter,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"jcenter",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,jcenter,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"old_format",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,output_format,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"dt",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,dt,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"dtlast",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,dtlast,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"xcenter",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,xcenter,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"ycenter",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,ycenter,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"umove",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,umove,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"vmove",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,vmove,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"domainlocx",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,domainlocx,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"domainlocy",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,domainlocy,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"adaptmovetim",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,adaptmovetim,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"cflmax",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,cflmax,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"mtime",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,mtime,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"stattim",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,stattim,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"taptim",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,taptim,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"rsttim",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,rsttim,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"radtim",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,radtim,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"prcltim",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,prcltim,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"adt",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,adt,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"adtlast",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,adtlast,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"acfl",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,acfl,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"dbldt",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,dbldt,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"mass1",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,mass1,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"avgsfcu",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,avgsfcu,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"avgsfcv",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,avgsfcv,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"avgsfcs",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,avgsfcs,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"avgsfcsu",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,avgsfcsu,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"avgsfcsv",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,avgsfcsv,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"avgsfct",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,avgsfct,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"avgsfcq",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,avgsfcq,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"avgsfcp",varid) , .true. )
-      call disp_err( nf90_put_var(ncid,varid,avgsfcp,(/time_index/)) , .true. )
-
-    ENDIF
-#endif
   ENDIF
 
 !-----------------------------------------------------------------------
@@ -831,22 +666,13 @@
 
     IF( myid.eq.0 )THEN
 
-      IF( restart_format.eq.1 )THEN
-        write(rstfile) nbudget
-        write(rstfile) numq
+      IF( rfmt.eq.1 )THEN
+        call hdr_put(rstfile,'nbudget',nbudget)
+        call hdr_put(rstfile,'numq',numq)
         print *,'  nbudget,numq = ',nbudget,numq
-        write(rstfile) qbudget
-        write(rstfile) asq
-        write(rstfile) bsq
-#ifdef NETCDF
-      ELSEIF( restart_format.eq.2 )THEN
-        call disp_err( nf90_inq_varid(ncid,"qbudget",varid) , .true. )
-        call disp_err( nf90_put_var(ncid,varid,qbudget,(/1,time_index/),(/nbudget,1/)) , .true. )
-        call disp_err( nf90_inq_varid(ncid,"asq",varid) , .true. )
-        call disp_err( nf90_put_var(ncid,varid,asq,(/1,time_index/),(/numq,1/)) , .true. )
-        call disp_err( nf90_inq_varid(ncid,"bsq",varid) , .true. )
-        call disp_err( nf90_put_var(ncid,varid,bsq,(/1,time_index/),(/numq,1/)) , .true. )
-#endif
+        call hdr_put(rstfile,'qbudget',qbudget)
+        call hdr_put(rstfile,'asq',asq)
+        call hdr_put(rstfile,'bsq',bsq)
       ENDIF
 
     ENDIF
@@ -860,8 +686,8 @@
     in_file = in_file_yes
 
     if( myid.eq.0 )then
-      write(rstfile) ug
-      write(rstfile) vg
+      call hdr_put(rstfile,'ug',ug)
+      call hdr_put(rstfile,'vg',vg)
     endif
 
   ELSE
@@ -877,49 +703,49 @@
 
       call writer(ni,nj,1,1,nx,ny,tsk(ib,jb),'tsk     ',           &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
 
       n = 1
       call writer(ni,nj,1,1,nx,ny,rain(ib,jb,n),'rain    ',        &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,1,nx,ny,raincv(ib,jb,n),'raincv  ',        &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,1,nx,ny,hail(ib,jb,n),'hail    ',        &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,1,nx,ny,sws(ib,jb,n),'sws     ',         &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,1,nx,ny,svs(ib,jb,n),'svs     ',         &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,1,nx,ny,sps(ib,jb,n),'sps     ',         &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,1,nx,ny,srs(ib,jb,n),'srs     ',         &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,1,nx,ny,sgs(ib,jb,n),'sgs     ',         &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,1,nx,ny,sus(ib,jb,n),'sus     ',         &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,1,nx,ny,shs(ib,jb,n),'shs     ',         &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
 
 !---------------------------------------------------------------
@@ -930,43 +756,43 @@
       n = 2
       call writer(ni,nj,1,1,nx,ny,rain(ib,jb,n),'rain2   ',        &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,1,nx,ny,raincv(ib,jb,n),'raincv2 ',        &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,1,nx,ny,hail(ib,jb,n),'hail2   ',        &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,1,nx,ny,sws(ib,jb,n),'sws2    ',         &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,1,nx,ny,svs(ib,jb,n),'svs2    ',         &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,1,nx,ny,sps(ib,jb,n),'sps2    ',         &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,1,nx,ny,srs(ib,jb,n),'srs2    ',         &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,1,nx,ny,sgs(ib,jb,n),'sgs2    ',         &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,1,nx,ny,sus(ib,jb,n),'sus2    ',         &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,1,nx,ny,shs(ib,jb,n),'shs2    ',         &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
     else
       in_file = in_file_no
@@ -979,27 +805,27 @@
 
       call writer(ni,nj,1,nk,nx,ny,rho(ib,jb,1),'rho     ',        &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,nk,nx,ny,prs(ib,jb,1),'prs     ',        &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni+1,nj,1,nk,nx+1,ny,ua(ib,jb,1),'ua      ',     &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecu,ufile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2iu,d2ju,d3iu,d3ju)
       call writer(ni,nj+1,1,nk,nx,ny+1,va(ib,jb,1),'va      ',     &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecv,vfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2iv,d2jv,d3iv,d3jv)
       call writer(ni,nj,1,nk+1,nx,ny,wa(ib,jb,1),'wa      ',       &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecw,wfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,nk,nx,ny,ppi(ib,jb,1),'ppi     ',        &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       do k=1,nk
       do j=1,nj
@@ -1010,11 +836,11 @@
       enddo
       call writer(ni,nj,1,nk,nx,ny,dum1(ib,jb,1),'pptot   ',        &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,nk,nx,ny,tha(ib,jb,1),'tha     ',        &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       do k=1,nk
       do j=1,nj
@@ -1025,11 +851,11 @@
       enddo
       call writer(ni,nj,1,nk,nx,ny,dum1(ib,jb,1),'thtot   ',        &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,nk,nx,ny,ppx(ib,jb,1),'ppx     ',        &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
 
 !---------------------------------------------------------------
@@ -1038,11 +864,11 @@
       in_file = in_file_yes
       call writer(ni,nj,1,nk,nx,ny,phi1(ib,jb,1),'phi1    ',       &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,nk,nx,ny,phi2(ib,jb,1),'phi2    ',       &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
     else
       in_file = in_file_no
@@ -1061,7 +887,7 @@
 156   format(a3)
       call writer(ni,nj,1,nk,nx,ny,qa(ib,jb,1,n),text1     ,       &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
     enddo
     ELSE
@@ -1077,19 +903,19 @@
       in_file = in_file_yes
       call writer(ni,nj,1,nk,nx,ny,qpten(ib,jb,1),'qpten   ',      &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,nk,nx,ny,qtten(ib,jb,1),'qtten   ',      &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,nk,nx,ny,qvten(ib,jb,1),'qvten   ',      &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,nk,nx,ny,qcten(ib,jb,1),'qcten   ',      &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
     else
       in_file = in_file_no
@@ -1104,7 +930,7 @@
       in_file = in_file_yes
       call writer(ni,nj,1,nk+1,nx,ny,tkea(ib,jb,1),'tkea    ',     &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecw,wfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
     else
       in_file = in_file_no
@@ -1120,15 +946,15 @@
         in_file = in_file_yes
         call writer(ni,nj,1,nk,nx,ny,lwten(ib,jb,1),'lwten   ',      &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,nk,nx,ny,swten(ib,jb,1),'swten   ',      &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,nk,nx,ny,thraten(ib,jb,1),'thraten ',    &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
 !$omp parallel do default(shared)  &
 !$omp private(i,j)
@@ -1139,7 +965,7 @@
         enddo
         call writer(ni,nj,1,1,nx,ny,dum1(ib,jb,1),'radsw   ',        &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
 !$omp parallel do default(shared)  &
 !$omp private(i,j)
@@ -1150,7 +976,7 @@
         enddo
         call writer(ni,nj,1,1,nx,ny,dum1(ib,jb,1),'rnflx   ',        &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
 !$omp parallel do default(shared)  &
 !$omp private(i,j)
@@ -1161,7 +987,7 @@
         enddo
         call writer(ni,nj,1,1,nx,ny,dum1(ib,jb,1),'radswnet',        &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
 !$omp parallel do default(shared)  &
 !$omp private(i,j)
@@ -1172,7 +998,7 @@
         enddo
         call writer(ni,nj,1,1,nx,ny,dum1(ib,jb,1),'radlwin ',        &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         do n=1,nrad2d
 !$omp parallel do default(shared)  &
@@ -1199,7 +1025,7 @@
         endif
         call writer(ni,nj,1,1,nx,ny,dum1(ib,jb,1),text1,             &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         enddo
       else
@@ -1214,27 +1040,27 @@
         in_file = in_file_yes
         call writer(ni,nj,1,nk,nx,ny,effc(ib,jb,1),'effc    ',       &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,nk,nx,ny,effi(ib,jb,1),'effi    ',       &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,nk,nx,ny,effs(ib,jb,1),'effs    ',       &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,nk,nx,ny,effr(ib,jb,1),'effr    ',       &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,nk,nx,ny,effg(ib,jb,1),'effg    ',       &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,nk,nx,ny,effis(ib,jb,1),'effis   ',      &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       else
         in_file = in_file_no
@@ -1249,27 +1075,27 @@
         in_file = in_file_yes
         call writer(ni,nj,1,nk,nx,ny,thcuten(ib,jb,1),'thcuten ',      &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,nk,nx,ny,qvcuten(ib,jb,1),'qvcuten ',      &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,nk,nx,ny,qccuten(ib,jb,1),'qccuten ',      &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,nk,nx,ny,qicuten(ib,jb,1),'qicuten ',      &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,nk,nx,ny,ucuten(ib,jb,1),'ucuten  ',      &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,nk,nx,ny,vcuten(ib,jb,1),'vcuten  ',      &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       else
         in_file = in_file_no
@@ -1287,71 +1113,71 @@
         in_file = in_file_yes
         call writer(ni,nj,1,1,nx,ny,ust(ib,jb),'ust     ',           &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,znt(ib,jb),'znt     ',           &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,cd(ib,jb),'cd      ',            &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,ch(ib,jb),'ch      ',            &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,cq(ib,jb),'cq      ',            &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,u1(ib,jb),'u1      ',            &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,v1(ib,jb),'v1      ',            &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,s1(ib,jb),'s1      ',            &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,th1(ib,jb),'th1     ',           &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,qv1(ib,jb),'qv1     ',           &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,u10(ib,jb),'u10     ',           &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,v10(ib,jb),'v10     ',           &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,s10(ib,jb),'s10     ',           &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,xland(ib,jb),'xland   ',         &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,thflux(ib,jb),'thflux  ',        &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,qvflux(ib,jb),'qvflux  ',        &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,psfc(ib,jb),'psfc    ',          &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       else
         in_file = in_file_no
@@ -1366,19 +1192,19 @@
         in_file = in_file_yes
         call writer(ni,nj,1,1,nx,ny,ustt(ib,jb),'ustt    ',          &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,  ut(ib,jb),'ut      ',          &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,  vt(ib,jb),'vt      ',          &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,  st(ib,jb),'st      ',          &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       else
         in_file = in_file_no
@@ -1401,7 +1227,7 @@
         enddo
         call writer(ni,nj,1,1,nx,ny,dum1(ib,jb,1),'lu_index',        &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
 !$omp parallel do default(shared)  &
 !$omp private(i,j)
@@ -1412,183 +1238,183 @@
         enddo
         call writer(ni,nj,1,1,nx,ny,dum1(ib,jb,1),'kpbl2d  ',        &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,hfx(ib,jb),'hfx     ',           &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,qfx(ib,jb),'qfx     ',           &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,hpbl(ib,jb),'hpbl    ',          &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,wspd(ib,jb),'wspd    ',          &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,psim(ib,jb),'psim    ',          &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,psih(ib,jb),'psih    ',          &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,gz1oz0(ib,jb),'gz1oz0  ',        &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,br(ib,jb),'br      ',            &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,CHS(ib,jb),'chs     ',           &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,CHS2(ib,jb),'chs2    ',          &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,CQS2(ib,jb),'cqs2    ',          &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,CPMM(ib,jb),'cpmm    ',          &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,ZOL(ib,jb),'zol     ',           &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,MAVAIL(ib,jb),'mavail  ',        &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,MOL(ib,jb),'mol     ',           &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,RMOL(ib,jb),'rmol    ',          &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,REGIME(ib,jb),'regime  ',        &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,LH(ib,jb),'lh      ',            &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,tmn(ib,jb),'tmn     ',           &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,FLHC(ib,jb),'flhc    ',          &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,FLQC(ib,jb),'flqc    ',          &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,QGH(ib,jb),'qgh     ',           &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,CK(ib,jb),'ck      ',            &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,CKA(ib,jb),'cka     ',           &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,CDA(ib,jb),'cda     ',           &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,USTM(ib,jb),'ustm    ',          &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,QSFC(ib,jb),'qsfc    ',          &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,T2(ib,jb),'t2      ',            &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,Q2(ib,jb),'q2      ',            &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,TH2(ib,jb),'th2     ',           &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,EMISS(ib,jb),'emiss   ',         &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,THC(ib,jb),'thc     ',           &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,ALBD(ib,jb),'albd    ',          &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,gsw(ib,jb),'gsw     ',           &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,glw(ib,jb),'glw     ',           &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,chklowq(ib,jb),'chklowq ',       &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,capg(ib,jb),'capg    ',          &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,snowc(ib,jb),'snowc   ',         &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,fm(ib,jb),'fm      ',            &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,fh(ib,jb),'fh      ',            &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,mznt(ib,jb),'mznt    ',          &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,swspd(ib,jb),'swspd   ',         &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,wstar(ib,jb),'wstar   ',         &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,delta(ib,jb),'delta   ',         &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         do n=1,num_soil_layers
           if( n.lt.10 )then
@@ -1604,7 +1430,7 @@
           endif
           call writer(ni,nj,1,1,nx,ny,tslb(ib,jb,n),text1,             &
                       ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                      ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                      ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                       dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         enddo
       else
@@ -1620,31 +1446,31 @@
         in_file = in_file_yes
         call writer(ni,nj,1,1,nx,ny,tml(ib,jb),'tml     ',           &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,t0ml(ib,jb),'t0ml    ',          &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,hml(ib,jb),'hml     ',           &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,h0ml(ib,jb),'h0ml    ',          &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,huml(ib,jb),'huml    ',          &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,hvml(ib,jb),'hvml    ',          &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         call writer(ni,nj,1,1,nx,ny,tmoml(ib,jb),'tmoml   ',         &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       else
         in_file = in_file_no
@@ -1662,7 +1488,7 @@
       do n=1,npbl3d
         call writer(ni,nj,1,nk,nx,ny,pbl3d(ib,jb,1,n),'myx-3d  ',        &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       enddo
     ELSE
@@ -1677,7 +1503,7 @@
       do n=1,npbl2d
         call writer(ni,nj,1,1,nx,ny,pbl2d(ib,jb,n),'myx-2d  ',        &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       enddo
     ELSE
@@ -1697,7 +1523,7 @@
         enddo
         call writer(ni,nj,1,1,nx,ny,dum1(ib,jb,1),'myx-2di ',        &
                     ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                    ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                    ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                     dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       enddo
 
@@ -1716,35 +1542,35 @@
       in_file = in_file_yes
       call writer(ni,nj,1,nk,nx,ny,thpten(ib,jb,1),'thpten  ',     &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,nk,nx,ny,qvpten(ib,jb,1),'qvpten  ',     &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,nk,nx,ny,qcpten(ib,jb,1),'qcpten  ',     &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,nk,nx,ny,qipten(ib,jb,1),'qipten  ',     &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,nk,nx,ny,upten(ib,jb,1),'upten   ',      &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,nk,nx,ny,vpten(ib,jb,1),'vpten   ',      &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,nk,nx,ny,qnipten(ib,jb,1),'qnipten ',    &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
       call writer(ni,nj,1,nk,nx,ny,qncpten(ib,jb,1),'qncpten ',    &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
     ELSE
       in_file = in_file_no
@@ -1758,12 +1584,12 @@
       if( (sgsmodel.eq.3.or.sgsmodel.eq.4) .and. t2p_avg.eq.1 )then
         in_file = in_file_yes
         if(myid.eq.0)then
-          write(rstfile) gamk
-          write(rstfile) kmw
-          write(rstfile) ufw
-          write(rstfile) vfw
-          write(rstfile) u1b
-          write(rstfile) v1b
+          call hdr_put(rstfile,'gamk',gamk)
+          call hdr_put(rstfile,'kmw',kmw)
+          call hdr_put(rstfile,'ufw',ufw)
+          call hdr_put(rstfile,'vfw',vfw)
+          call hdr_put(rstfile,'u1b',u1b)
+          call hdr_put(rstfile,'v1b',v1b)
         endif
       else
         in_file = in_file_no
@@ -1778,15 +1604,6 @@
       if(iptra.eq.1)then
         in_file = in_file_yes
 
-        if(myid.eq.0)then
-          if( restart_format.eq.1 )then
-#ifdef NETCDF
-          elseif( restart_format.eq.2 )then
-            call disp_err( nf90_inq_varid(ncid,"npt",varid) , .true. )
-            call disp_err( nf90_put_var(ncid,varid,npt,(/time_index/)) , .true. )
-#endif
-          endif
-        endif
         do n=1,npt
           if( n.lt.10 )then
             text1 = 'ptX     '
@@ -1801,7 +1618,7 @@
           endif
           call writer(ni,nj,1,nk,nx,ny,pta(ib,jb,1,n),text1,           &
                       ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                      ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                      ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                       dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         enddo
 
@@ -1818,20 +1635,20 @@
         in_file = in_file_yes
 
         if( myid.eq.0 )then
-          write(rstfile) ntim
-          write(rstfile) ntavr
-          write(rstfile) nsfctavr
-          write(rstfile) keta
-          write(rstfile) utav
-          write(rstfile) vtav
-          write(rstfile) wtav
-          write(rstfile) ttav
-          write(rstfile) qtav
-          write(rstfile) etav
-          write(rstfile) uutav
-          write(rstfile) vvtav
-          write(rstfile) ntavg
-          write(rstfile) rtavg
+          call hdr_put(rstfile,'ntim',ntim)
+          call hdr_put(rstfile,'ntavr',ntavr)
+          call hdr_put(rstfile,'nsfctavr',nsfctavr)
+          call hdr_put(rstfile,'keta',keta)
+          call hdr_put(rstfile,'utav',utav)
+          call hdr_put(rstfile,'vtav',vtav)
+          call hdr_put(rstfile,'wtav',wtav)
+          call hdr_put(rstfile,'ttav',ttav)
+          call hdr_put(rstfile,'qtav',qtav)
+          call hdr_put(rstfile,'etav',etav)
+          call hdr_put(rstfile,'uutav',uutav)
+          call hdr_put(rstfile,'vvtav',vvtav)
+          call hdr_put(rstfile,'ntavg',ntavg)
+          call hdr_put(rstfile,'rtavg',rtavg)
         endif
 
         !----------
@@ -1848,7 +1665,7 @@
             enddo
             call writer(ni+1,nj,kbta,keta,nx+1,ny,dumu(ib,jb,1),'timavgu ',     &
                         ni,nj,ngxy,myid,numprocs,nodex,nodey,orecu,ufile,   &
-                        ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                        ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                         dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2iu,d2ju,d3iu,d3ju)
           elseif( n.eq.vtav .or. n.eq.vvtav )then
             do k=kbta,keta
@@ -1860,12 +1677,12 @@
             enddo
             call writer(ni,nj+1,kbta,keta,nx,ny+1,dumv(ib,jb,1),'timavgv ',     &
                         ni,nj,ngxy,myid,numprocs,nodex,nodey,orecv,vfile,   &
-                        ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                        ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                         dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2iv,d2jv,d3iv,d3jv)
           else
             call writer(ni,nj,kbta,keta,nx,ny,timavg(ibta,jbta,kbta,n),'timavg  ',               &
                         ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,                           &
-                        ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                        ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                         dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
           endif
         enddo  nloopa
@@ -1875,7 +1692,7 @@
         do n=1,nsfctavr
           call writer(ni,nj,1,1,nx,ny,sfctimavg(ibta,jbta,n),'sfctimav',                       &
                       ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,                           &
-                      ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                      ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                       dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         enddo  nloopb
         !----------
@@ -1893,7 +1710,7 @@
             enddo
             call writer(ni+1,nj,kbta,keta,nx+1,ny,dumu(ib,jb,1),'tavgu   ',     &
                         ni,nj,ngxy,myid,numprocs,nodex,nodey,orecu,ufile,   &
-                        ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                        ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                         dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2iu,d2ju,d3iu,d3ju)
           elseif( n.eq.vtav .or. n.eq.vvtav )then
             do k=kbta,keta
@@ -1905,7 +1722,7 @@
             enddo
             call writer(ni,nj+1,kbta,keta,nx,ny+1,dumv(ib,jb,1),'tavgv   ',     &
                         ni,nj,ngxy,myid,numprocs,nodex,nodey,orecv,vfile,   &
-                        ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                        ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                         dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2iv,d2jv,d3iv,d3jv)
           else
             do k=kbta,keta
@@ -1917,7 +1734,7 @@
             enddo
             call writer(ni,nj,kbta,keta,nx,ny,dum1(ib,jb,kbta),'tavg    ',                       &
                         ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,                           &
-                        ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                        ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                         dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
           endif
         enddo
@@ -1934,7 +1751,7 @@
           enddo
           call writer(ni,nj,1,1,nx,ny,dum1(ib,jb,1),'sfctavg ',                                &
                       ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,                           &
-                      ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                      ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                       dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
         enddo
         enddo  nloopd
@@ -1954,13 +1771,8 @@
         !-----------------
         ! with parcels:
         if(myid.eq.0)then
-          if( restart_format.eq.1 )then
-            write(rstfile) nparcels
-#ifdef NETCDF
-          elseif( restart_format.eq.2 )then
-            call disp_err( nf90_inq_varid(ncid,"numparcels",varid) , .true. )
-            call disp_err( nf90_put_var(ncid,varid,nparcels,(/time_index/)) , .true. )
-#endif
+          if( rfmt.eq.1 )then
+            call hdr_put(rstfile,'nparcels',nparcels)
           endif
         endif
         ! only write position info:
@@ -1978,14 +1790,8 @@
               ploc(np,3)=pdata(np,prsig)
             ENDDO
           endif
-          if( restart_format.eq.1 )then
-            write(rstfile) ploc
-#ifdef NETCDF
-          elseif( restart_format.eq.2 )then
-            call disp_err( nf90_inq_varid(ncid,"ploc",varid) , .true. )
-            n = 3
-            call disp_err( nf90_put_var(ncid,varid,ploc,(/1,1,time_index/),(/nparcels,n,1/)) , .true. )
-#endif
+          if( rfmt.eq.1 )then
+            call hdr_put(rstfile,'ploc',ploc)
           endif
         endif
       else
@@ -2018,12 +1824,12 @@
         dumy = 0.0
         if(wbc.eq.2)  &
         call writerbcwe(radbcw,aname,ndum,dumy,ibw,jb,je,kb,ke,ny,ni,nj,nk,  &
-                        nodex,nodey,restart_format,myid,numprocs,myj1p)
+                        nodex,nodey,rfmt,myid,numprocs,myj1p)
         if( myid.eq.0 )then
           call writebc(ndum=ndum,                      &
                        nk=nk,                          &
                        dum=dumy,                       &
-                       restart_format=restart_format,  &
+                       restart_format=rfmt,  &
                        ncid=ncid,                      &
                        time_index=time_index,          &
                        aname=aname)
@@ -2036,12 +1842,12 @@
         dumy = 0.0
         if(ebc.eq.2)  &
         call writerbcwe(radbce,aname,ndum,dumy,ibe,jb,je,kb,ke,ny,ni,nj,nk,  &
-                        nodex,nodey,restart_format,myid,numprocs,myj1p)
+                        nodex,nodey,rfmt,myid,numprocs,myj1p)
         if( myid.eq.0 )then
           call writebc(ndum=ndum,                      &
                        nk=nk,                          &
                        dum=dumy,                       &
-                       restart_format=restart_format,  &
+                       restart_format=rfmt,  &
                        ncid=ncid,                      &
                        time_index=time_index,          &
                        aname=aname)
@@ -2062,12 +1868,12 @@
         dumx = 0.0
         if(sbc.eq.2)  &
         call writerbcsn(radbcs,aname,ndum,dumx,ibs,ib,ie,kb,ke,nx,ni,nj,nk,  &
-                        nodex,nodey,restart_format,myid,numprocs,myi1p)
+                        nodex,nodey,rfmt,myid,numprocs,myi1p)
         if( myid.eq.0 )then
           call writebc(ndum=ndum,                      &
                        nk=nk,                          &
                        dum=dumx,                       &
-                       restart_format=restart_format,  &
+                       restart_format=rfmt,  &
                        ncid=ncid,                      &
                        time_index=time_index,          &
                        aname=aname)
@@ -2080,12 +1886,12 @@
         dumx = 0.0
         if(nbc.eq.2)  &
         call writerbcsn(radbcn,aname,ndum,dumx,ibn,ib,ie,kb,ke,nx,ni,nj,nk,  &
-                        nodex,nodey,restart_format,myid,numprocs,myi1p)
+                        nodex,nodey,rfmt,myid,numprocs,myi1p)
         if( myid.eq.0 )then
           call writebc(ndum=ndum,                      &
                        nk=nk,                          &
                        dum=dumx,                       &
-                       restart_format=restart_format,  &
+                       restart_format=rfmt,  &
                        ncid=ncid,                      &
                        time_index=time_index,          &
                        aname=aname)
@@ -2118,7 +1924,7 @@
       enddo
       call writer(ni,nj,1,nk,nx,ny,dum1(ib,jb,1),'theta   ',       &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
     ELSE
       in_file = in_file_no
@@ -2132,7 +1938,7 @@
       in_file = in_file_yes
       call writer(ni+1,nj,1,nk,nx+1,ny,u0(ib,jb,1),'u0      ',     &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecu,ufile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2iu,d2ju,d3iu,d3ju)
     ELSE
       in_file = in_file_no
@@ -2146,7 +1952,7 @@
       in_file = in_file_yes
       call writer(ni,nj+1,1,nk,nx,ny+1,v0(ib,jb,1),'v0      ',     &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecv,vfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2iv,d2jv,d3iv,d3jv)
     ELSE
       in_file = in_file_no
@@ -2160,100 +1966,100 @@
       ! cm1r19:
       call writer(ni,nj,1,nk,nx,ny,qdiag(ibdq,jbdq,1,qd_dbz),'dbz     ',        &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
     ENDIF
     !-----
     IF( restart_file_th0 )THEN
       call writer(ni,nj,1,nk,nx,ny,th0(ib,jb,1),'th0     ',        &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
     ENDIF
     IF( restart_file_prs0 )THEN
       call writer(ni,nj,1,nk,nx,ny,prs0(ib,jb,1),'prs0    ',       &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
     ENDIF
     IF( restart_file_pi0 )THEN
       call writer(ni,nj,1,nk,nx,ny,pi0(ib,jb,1),'pi0     ',        &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
     ENDIF
     IF( restart_file_rho0 )THEN
       call writer(ni,nj,1,nk,nx,ny,rho0(ib,jb,1),'rho0    ',       &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
     ENDIF
     IF( restart_file_qv0 )THEN
       call writer(ni,nj,1,nk,nx,ny,qv0(ib,jb,1),'qv0     ',        &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
     ENDIF
     !-----
     IF( restart_file_zs )THEN
       call writer(ni,nj,1,1,nx,ny,zs(ib,jb),'zs      ',            &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
     ENDIF
     IF( restart_file_zh )THEN
       call writer(ni,nj,1,nk,nx,ny,zh(ib,jb,1),'zhalf   ',         &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
     ENDIF
     IF( restart_file_zf )THEN
       call writer(ni,nj,1,nk+1,nx,ny,zf(ib,jb,1),'zfull   ',       &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecw,wfile,   &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
     ENDIF
 
     IF( restart_file_diags .and. td_diss.gt.0 )THEN
       call writer(ni,nj,1,nk,nx,ny,tdiag(ib,jb,1,td_diss),'dissheat',    &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,         &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p,       &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p,       &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
     ENDIF
     IF( restart_file_diags .and.  td_mp.gt.0 )THEN
       call writer(ni,nj,1,nk,nx,ny,tdiag(ib,jb,1,td_mp),'mptend  ',      &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,         &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p,       &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p,       &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
     ENDIF
     IF( restart_file_diags .and. qd_vtc.gt.0 )THEN
       call writer(ni,nj,1,nk,nx,ny,qdiag(ib,jb,1,qd_vtc),'vtc     ',     &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,         &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p,       &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p,       &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
     ENDIF
     IF( restart_file_diags .and. qd_vtr.gt.0 )THEN
       call writer(ni,nj,1,nk,nx,ny,qdiag(ib,jb,1,qd_vtr),'vtr     ',     &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,         &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p,       &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p,       &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
     ENDIF
     IF( restart_file_diags .and. qd_vts.gt.0 )THEN
       call writer(ni,nj,1,nk,nx,ny,qdiag(ib,jb,1,qd_vts),'vts     ',     &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,         &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p,       &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p,       &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
     ENDIF
     IF( restart_file_diags .and. qd_vtg.gt.0 )THEN
       call writer(ni,nj,1,nk,nx,ny,qdiag(ib,jb,1,qd_vtg),'vtg     ',     &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,         &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p,       &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p,       &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
     ENDIF
     IF( restart_file_diags .and. qd_vti.gt.0 )THEN
       call writer(ni,nj,1,nk,nx,ny,qdiag(ib,jb,1,qd_vti),'vti     ',     &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,         &
-                  ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p,       &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p,       &
                   dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
     ENDIF
 
@@ -2262,20 +2068,16 @@
 !---------------------------------------------------------------
 
 
-    IF( restart_format.eq.1 )THEN
+    IF( rfmt.eq.1 )THEN
       if(openrst)  close(unit=rstfile)
       if(openinfo) close(unit=infofile)
       if(opens)    close(unit=sfile)
       if(openu)    close(unit=ufile)
       if(openv)    close(unit=vfile)
       if(openw)    close(unit=wfile)
-#ifdef NETCDF
-    ELSEIF( restart_format.eq.2 )THEN
-      if( myid.eq.0 )then
-        call disp_err( nf90_close(ncid) , .true. )
-      endif
-#endif
     ENDIF
+
+    if( rnc_on ) call rnc_close()
 
     if(myid.eq.0)then
       print *
@@ -2328,9 +2130,14 @@
 #endif
 
     if( restart_format.eq.1 )then
-      do k=1,nk
-        write(rstfile) dum(:,k)
-      enddo
+      if( rnc_on )then
+        ! netcdf: one 2D variable
+        call hdr_put(rstfile,aname,dum)
+      else
+        do k=1,nk
+          write(rstfile) dum(:,k)
+        enddo
+      endif
 #ifdef NETCDF
     elseif( restart_format.eq.2 )then
       ncstatus = nf90_put_var(ncid,varid,dum,(/1,k,time_index/),(/ndum,1,1/))
@@ -2497,6 +2304,7 @@
                       ni,nj,ngxy,myid,numprocs,nodex,nodey,orec,nfile,   &
                       ncid,time_index,restart_format,restart_filetype,myi1p,myi2p,myj1p,myj2p,   &
                       dat1,dat2,dat3,reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2i,d2j,d3i,d3j)
+    use input, only : nx,ny,nz
 #ifdef MPI
     use mpi
 #endif
@@ -2548,6 +2356,9 @@
     msk = 0
 
     if(myid.eq.0) print *,aname,numk1,numk2
+
+    ! netcdf restart file:  each field is a named variable
+    if( rnc_on ) call rnc_begin_field(aname,nfile-sfile+1,nxr,nyr,numk1,numk2,nx,ny,nz)
 
     rf1:  &
     IF( restart_filetype.eq.1 .or. restart_filetype.eq.2 )THEN
@@ -2641,7 +2452,11 @@
 
     IF( restart_format.eq.1 )THEN
 
-      write(nfile,rec=orec) ((dat2(i,j),i=1,d2i),j=1,d2j)
+      if( rnc_on )then
+        call rnc_put_slice(nfile-sfile+1,orec,k,dat2)
+      else
+        write(nfile,rec=orec) ((dat2(i,j),i=1,d2i),j=1,d2j)
+      endif
       orec = orec+1
 
 #ifdef NETCDF
@@ -2998,11 +2813,19 @@
     character(len=*), intent(in) :: text
     integer, intent(in), optional :: num
 
-    write(infofile) in_file
-    write(infofile) orecs
-    write(infofile) orecu
-    write(infofile) orecv
-    write(infofile) orecw
+    if( rnc_on )then
+      call rnc_put_info(in_file)
+      call rnc_put_info(orecs)
+      call rnc_put_info(orecu)
+      call rnc_put_info(orecv)
+      call rnc_put_info(orecw)
+    else
+      write(infofile) in_file
+      write(infofile) orecs
+      write(infofile) orecu
+      write(infofile) orecv
+      write(infofile) orecw
+    endif
     if(myid.eq.0) print *,'  inside writeinfo:'
     if(myid.eq.0) print *,'    text    = ',trim(text)
     if(myid.eq.0) print *,'    in_file = ',in_file
@@ -3011,7 +2834,11 @@
     if(myid.eq.0) print *,'    orecv   = ',orecv
     if(myid.eq.0) print *,'    orecw   = ',orecw
     if(present(num))then
-      write(infofile) num
+      if( rnc_on )then
+        call rnc_put_info(num)
+      else
+        write(infofile) num
+      endif
       if(myid.eq.0) print *,'    num     = ',num
     endif
 

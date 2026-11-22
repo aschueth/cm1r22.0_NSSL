@@ -1576,15 +1576,23 @@
  restart_format - Specifies the format of the restart files:
 
                       1 = binary  (default; highly recommended)  
-                                  cm1r22.0: only option right now
 
-                      2 = netcdf  (note: unavailable at the moment)
+                      2 = netcdf  (requires compiling with netcdf; see 
+                                   README.restart_netcdf)
+                          File name:  cm1rst_XXXXXX.nc
+                          Same capabilities as binary restart files (changing 
+                          settings, number of processors, or grid on restart), 
+                          but all data passes through processor 0, so it can 
+                          be slow for very large MPI runs.
+
+                      Note:  on restart, cm1 reads whichever format it finds 
+                      (netcdf is tried first if restart_format = 2).
 
  restart_filetype - Type of restart file:
 
                       1 = all data goes into one file
                           (note:  the file size can become very big!)
-                          (only available for netcdf format, at the moment)
+                          (not available, at the moment)
 
                       2 = one restart file per restart time
                           (note:  good to use if you want to keep
@@ -1606,8 +1614,8 @@
               Summary:  For restart_format=1 (binary format), 
                         only restart_filetype=2,3,4 are available
 
-                        For restart_format=2 (netcdf format): not available, at the 
-                        moment (cm1r22.0)
+                        For restart_format=2 (netcdf format), only 
+                        restart_filetype=2 is available
 
           So, which is best?  Depends on your hardware.  Some computers seem to need 
           output_filetype=3 to write restart files in a resonable amount of time.  For 
