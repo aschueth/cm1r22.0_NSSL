@@ -1062,7 +1062,7 @@ SUBROUTINE MP_GRAUPEL(ITIMESTEP,                       &
             EFFS(i,j,k) = min( EFFS(i,j,k) , 400.0 )
             effis(i,j,k) = min( effis(i,j,k) , 400.0 )
           end do
-        elseif( radopt.eq.2 )then
+        elseif( radopt.ge.2 )then
           ! for rrtmg radiation scheme:
           do k=1,nk
             EFFC(i,j,k) = EFFC1D(k)*1.0e-6

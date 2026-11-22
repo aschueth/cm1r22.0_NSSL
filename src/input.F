@@ -292,6 +292,9 @@
       namelist /param0/ nx,ny,nz,ppnode,                                &
                         timeformat,timestats,terrain_flag,procfiles,    &
                         outunits
+      ! radopt=3 only:  slant-path (tilted column) shortwave (0=no, 1=yes)
+      integer :: slant_sw
+
       namelist /param1/ dx,dy,dz,dtl,cfl_limit,timax,run_time,          &
                         tapfrq,rstfrq,statfrq,prclfrq
       namelist /param2/                                                 &
@@ -350,7 +353,8 @@
               stat_tmass,stat_tmois,stat_qmass,stat_tenerg,stat_mo,stat_tmf,  &
               stat_pcn,stat_qsrc
       namelist /param11/                                                      &
-              radopt,dtrad,ctrlat,ctrlon,year,month,day,hour,minute,second
+              radopt,dtrad,ctrlat,ctrlon,year,month,day,hour,minute,second,   &
+              slant_sw
       namelist /param12/                                                      &
               isfcflx,sfcmodel,oceanmodel,initsfc,                            &
               tsk0,tmn0,xland0,lu0,season,                                    &

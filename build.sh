@@ -1,6 +1,8 @@
 #!/bin/bash
 # Build CM1 out-of-tree with gfortran + netCDF from the "cm1build" conda env.
 #   usage:  ./build.sh serial|mpi  [srcdir]
+#   RRTMGP_ROOT=/path  RTE+RRTMGP built with the same gfortran (radopt=3);
+#                      default ~/opt/rrtmgp-gnu/cpu, "none" builds without it
 # Result: build_<mode>/run/cm1.exe  (source tree is left untouched)
 set -e
 mode=${1:-serial}
@@ -9,17 +11,23 @@ src=${2:-$here/src}
 source ~/anaconda3/etc/profile.d/conda.sh
 conda activate cm1build
 NC=$CONDA_PREFIX
+RRTMGP_ROOT=${RRTMGP_ROOT:-$HOME/opt/rrtmgp-gnu/cpu}
+RDEF=""; RINC=""; RLIB=""
+if [ "$RRTMGP_ROOT" != none ]; then
+  RDEF="-DRRTMGP"; RINC="-I$RRTMGP_ROOT/include"
+  RLIB="-L$RRTMGP_ROOT/lib64 -lrrtmgp_io -lrrtmgp -lrte"
+fi
 bdir=$here/build_$mode
 mkdir -p "$bdir/src" "$bdir/run"
 rsync -a --delete --exclude '*.o' --exclude '*.mod' --exclude '*.f90' "$src/" "$bdir/src/"
 cd "$bdir/src"
 OPTS="-ffree-form -ffree-line-length-none -O2 -finline-functions --param=max-vartrack-size=0 -fallow-argument-mismatch"
 common=(OPTS="$OPTS" CPP="cpp -C -P -traditional -Wno-invalid-pp-token -ffreestanding"
-        OUTPUTINC="-I$NC/include" OUTPUTLIB="-L$NC/lib -Wl,-rpath,$NC/lib"
-        OUTPUTOPT="-DNETCDF -DNCFPLUS" LINKOPTS="-lnetcdf -lnetcdff")
+        OUTPUTINC="-I$NC/include $RINC" OUTPUTLIB="-L$NC/lib -Wl,-rpath,$NC/lib"
+        OUTPUTOPT="-DNETCDF -DNCFPLUS" LINKOPTS="$RLIB -lnetcdff -lnetcdf")
 if [ "$mode" = mpi ]; then
-  make -j8 FC=mpif90 DM=-DMPI "${common[@]}"
+  make -j8 FC=mpif90 DM="-DMPI $RDEF" "${common[@]}"
 else
-  make -j8 FC=gfortran "${common[@]}"
+  make -j8 FC=gfortran DM="$RDEF" "${common[@]}"
 fi
 ls -l "$bdir/run/cm1.exe"

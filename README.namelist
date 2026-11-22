@@ -878,12 +878,26 @@
                0 = no
                1 = yes, use the NASA-Goddard scheme
                2 = yes, use the RRTMG scheme
+               3 = yes, use the RTE+RRTMGP scheme  (requires CM1 built with
+                   RTE+RRTMGP, -DRRTMGP; see build.sh)
 
        Note:  the NASA-Goddard longwave and shortwave radiation codes
        were adapted from the ARPS model, courtesy of the ARPS/CAPS group 
        at the University of Oklahoma. 
 
        Note:  the RRTMG code was adapted from the WRF model. 
+
+       Note:  RTE+RRTMGP (Pincus et al. 2019, JAMES) is the successor of
+       RRTMG.  It is coupled to CM1 like RRTMG (same inputs, outputs, cloud
+       fraction, effective radii, ozone, CO2), with these differences:
+       cloudy layers are treated as
+       overcast (no McICA sampling); ice and snow are combined into one ice
+       water path; above the model top, 16 layers up to 2 Pa.  Heating rates
+       and fluxes agree with RRTMG to within a few W/m2 and ~0.1-0.3 K/day
+       in clear air and liquid clouds; shortwave absorption in ice clouds is
+       larger (different ice optics).  Needs the files rrtmgp-gas-lw-g128.nc,
+       rrtmgp-gas-sw-g112.nc, rrtmgp-clouds-lw-bnd.nc, rrtmgp-clouds-sw-bnd.nc
+       in the run directory.
 
        (Note:  TIPA option is not implemented in this version of CM1)
 
@@ -938,6 +952,43 @@
  minute  -  Minute (integer) at start of simulation
 
  second  -  Second (integer) at start of simulation
+
+ slant_sw - Slant-path (tilted-column) shortwave radiation  (radopt=3 only)
+
+               0 = no:  shortwave computed in vertical columns (default)
+               1 = yes: shortwave computed along the path of the sunlight
+
+        With slant_sw=1 the shortwave of each surface point is computed in
+        the column that points at the sun ("tilted independent column
+        approximation", TICA; Varnai and Davies 1999, Wapler and Mayer 2008,
+        Jakub and Mayer 2015).  The model level at height h above the ground
+        is taken from the grid point h*tan(zenith angle) away from the
+        surface point in the direction of the sun (nearest grid point), and
+        the heating rates are put back where they were computed.  Result:
+        cloud shadows at the surface fall on the side away from the sun
+        (with a low sun, tens of km from the cloud), and clouds are heated on
+        their sunlit side.  The longwave is unchanged (vertical columns).
+
+        - The sun position (zenith and azimuth angles, from ctrlat, ctrlon,
+          and the date and time) is the same for the whole domain and is
+          recomputed every dtrad.  tan(zenith) is limited to 10 (zenith angle
+          84 degrees), so that the shift stays finite at sunrise and sunset.
+        - Surface fluxes (gsw, swdnb, swddir, ...) are those of the surface
+          point; TOA upward fluxes (swupt) are put where the tilted column
+          leaves the model top.
+        - Boundaries:  periodic directions wrap around; otherwise the values
+          at the boundary are extended outward.
+        - Horizontally stretched grids (stretch_x/stretch_y=1):  the level
+          is taken from the grid cell that contains the displaced point, so
+          the shift in grid points is larger where the grid is fine.  The
+          heating rates are put back the same way (from the column whose
+          displaced point falls in the cell); where the grid spacing
+          changes, a cell can be sampled by two columns or by none, so the
+          domain total of the shortwave heating is not exactly conserved.
+        - Requires axisymm=0.  Works with MPI.  Cost:  small (in tests, no
+          measurable change of the radiation time).
+        - Terrain:  heights above the ground of the terrain-following levels
+          are used (approximation).
 
         Yet Another Note:  the radiation schemes uses three important 
         pieces of information from the surface section (param12) below:

@@ -2319,7 +2319,7 @@
       !c-c-c-c-c-c-c-c-c-c
       !c-c-c-c-c-c-c-c-c-c
 
-      IF( imoist.eq.1 .and. (ptype.eq.3.or.ptype.eq.5) .and. radopt.eq.2 )THEN
+      IF( imoist.eq.1 .and. (ptype.eq.3.or.ptype.eq.5) .and. radopt.ge.2 )THEN
 
         nvar = nvar+1
         varname(nvar) = 'effc'
@@ -2333,7 +2333,7 @@
 
       !c-c-c-c-c-c-c-c-c-c
 
-      IF( imoist.eq.1 .and. (ptype.eq.3.or.ptype.eq.5) .and. radopt.eq.2 )THEN
+      IF( imoist.eq.1 .and. (ptype.eq.3.or.ptype.eq.5) .and. radopt.ge.2 )THEN
 
         nvar = nvar+1
         varname(nvar) = 'effi'
@@ -2347,7 +2347,7 @@
 
       !c-c-c-c-c-c-c-c-c-c
 
-      IF( imoist.eq.1 .and. (ptype.eq.3.or.ptype.eq.5) .and. radopt.eq.2 )THEN
+      IF( imoist.eq.1 .and. (ptype.eq.3.or.ptype.eq.5) .and. radopt.ge.2 )THEN
 
         nvar = nvar+1
         varname(nvar) = 'effr'
@@ -2361,7 +2361,7 @@
 
       !c-c-c-c-c-c-c-c-c-c
 
-      IF( imoist.eq.1 .and. (ptype.eq.3.or.ptype.eq.5) .and. radopt.eq.2 )THEN
+      IF( imoist.eq.1 .and. (ptype.eq.3.or.ptype.eq.5) .and. radopt.ge.2 )THEN
 
         nvar = nvar+1
         varname(nvar) = 'effg'
@@ -2375,7 +2375,7 @@
 
       !c-c-c-c-c-c-c-c-c-c
 
-      IF( imoist.eq.1 .and. (ptype.eq.3.or.ptype.eq.5) .and. radopt.eq.2 )THEN
+      IF( imoist.eq.1 .and. (ptype.eq.3.or.ptype.eq.5) .and. radopt.ge.2 )THEN
 
         nvar = nvar+1
         varname(nvar) = 'effs'
@@ -2389,7 +2389,7 @@
 
       !c-c-c-c-c-c-c-c-c-c
 
-      IF( imoist.eq.1 .and. (ptype.eq.3.or.ptype.eq.5) .and. radopt.eq.2 )THEN
+      IF( imoist.eq.1 .and. (ptype.eq.3.or.ptype.eq.5) .and. radopt.ge.2 )THEN
 
         nvar = nvar+1
         varname(nvar) = 'effis'

@@ -18,6 +18,9 @@
       use module_sf_myjsfc , only : myjsfcinit
       use sf_sfclayrev , only : sf_sfclayrev_init
       use cu_ntiedtke, only : cu_ntiedtke_init
+#ifdef RRTMGP
+      use rad_rrtmgp_module, only : rrtmgp_cm1_init
+#endif
 #ifdef MPI
       use mpi
 #endif
@@ -72,6 +75,12 @@
         roqg = foo5
         tng  = foo6
       endif
+
+#ifdef RRTMGP
+      IF( radopt.eq.3 )then
+        call rrtmgp_cm1_init(myid,year)
+      ENDIF
+#endif
 
       IF( radopt.eq.2 )then
 

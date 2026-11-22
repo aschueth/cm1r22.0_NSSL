@@ -2060,7 +2060,7 @@
 
       !c-c-c-c-c-c-c-c-c-c
 
-    IF( radopt.eq.2 )THEN
+    IF( radopt.ge.2 )THEN
 
       !c-c-c-c-c-c-c-c-c-c
 

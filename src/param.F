@@ -227,6 +227,7 @@
 703   continue
       rewind(20)
 
+      slant_sw = 0
       read(20,nml=param11,end=711)
 711   continue
       rewind(20)
@@ -608,6 +609,7 @@
 
       call MPI_BCAST(radopt   ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(dtrad  ,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(slant_sw,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(ctrlat ,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(ctrlon ,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(year   ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
@@ -2448,12 +2450,38 @@
         call stopcm1
       ENDIF
       !-----
-      IF( radopt.lt.0 .or. radopt.gt.2 )THEN
+      IF( slant_sw.eq.1 .and. radopt.ne.3 )THEN
+        if(myid.eq.0)then
+        print *
+        print *,'  slant_sw = ',slant_sw,'   radopt = ',radopt
+        print *
+        print *,'  slant_sw=1 (slant-path shortwave) requires radopt=3 (RTE+RRTMGP)'
+        print *
+        print *,'   stopping model .... '
+        print *
+        endif
+#ifdef MPI
+        call MPI_BARRIER (MPI_COMM_WORLD,ierr)
+#endif
+        call stopcm1
+      ENDIF
+      IF( slant_sw.eq.1 .and. axisymm.ne.0 )THEN
+        if(myid.eq.0)then
+        print *
+        print *,'  slant_sw=1 requires a Cartesian grid (axisymm=0)'
+        print *
+        endif
+#ifdef MPI
+        call MPI_BARRIER (MPI_COMM_WORLD,ierr)
+#endif
+        call stopcm1
+      ENDIF
+      IF( radopt.lt.0 .or. radopt.gt.3 )THEN
         if(myid.eq.0)then
         print *
         print *,'  radopt   = ',radopt
         print *
-        print *,'  radopt must be 0,1,2 '
+        print *,'  radopt must be 0,1,2,3 '
         print *
         print *,'   stopping model .... '
         print *
@@ -2464,7 +2492,7 @@
         call stopcm1
       ENDIF
       !-----
-      IF( (radopt.eq.1.or.radopt.eq.2) .and. imoist.eq.0 )THEN
+      IF( (radopt.ge.1) .and. imoist.eq.0 )THEN
         if(myid.eq.0)then
         print *
         print *,'  radopt   = ',radopt
@@ -2498,7 +2526,7 @@
 !        call stopcm1
 !      ENDIF
       !-----
-      IF( (radopt.eq.1.or.radopt.eq.2) .and. rterm.eq.1 )THEN
+      IF( (radopt.ge.1) .and. rterm.eq.1 )THEN
         if(myid.eq.0)then
         print *
         print *,'  radopt   = ',radopt
@@ -2515,7 +2543,7 @@
         call stopcm1
       ENDIF
       !-----
-      IF( radopt.eq.2 .and. ( ptype.ne.0 .and. ptype.ne.3 .and. ptype.ne.5 .and. ptype.ne.7 .and. ptype.ne.50 .and.  &
+      IF( radopt.ge.2 .and. ( ptype.ne.0 .and. ptype.ne.3 .and. ptype.ne.5 .and. ptype.ne.7 .and. ptype.ne.50 .and.  &
                               ptype.ne.51 .and. ptype.ne.52 .and. ptype.ne.53 .and.&
                               ptype.ne.55 .and. ptype.ne.26 .and. ptype.ne.27)  )THEN
         if(myid.eq.0)then
@@ -2534,7 +2562,7 @@
         call stopcm1
       ENDIF
       !-----
-      IF( (radopt.eq.1.or.radopt.eq.2) .and. (ptype.eq.1.or.ptype.eq.6)  )THEN
+      IF( (radopt.ge.1) .and. (ptype.eq.1.or.ptype.eq.6)  )THEN
         if(myid.eq.0)then
         print *
         print *,'  radopt   = ',radopt
@@ -2551,7 +2579,7 @@
         call stopcm1
       ENDIF
       !-----
-      IF( (radopt.eq.1.or.radopt.eq.2) .and. sfcmodel.eq.0 )THEN
+      IF( (radopt.ge.1) .and. sfcmodel.eq.0 )THEN
         if(myid.eq.0)then
         print *
         print *,'  radopt   = ',radopt
@@ -2998,6 +3026,7 @@
         ! radiation:
         if( radopt.eq.1 ) param_rad = 'NASA-GSFC'
         if( radopt.eq.2 ) param_rad = 'RRTMG'
+        if( radopt.eq.3 ) param_rad = 'RTE+RRTMGP'
       endif
 
       if(dowr) write(outfile,171)
@@ -3173,6 +3202,7 @@
       if(dowr) write(outfile,*)
       if(dowr) write(outfile,*) 'radopt    =',radopt
       if(dowr) write(outfile,*) 'dtrad     =',dtrad
+      if(dowr) write(outfile,*) 'slant_sw  =',slant_sw
       if(dowr) write(outfile,*) 'ctrlat    =',ctrlat
       if(dowr) write(outfile,*) 'ctrlon    =',ctrlon
       if(dowr) write(outfile,*) 'year      =',year
@@ -4828,7 +4858,7 @@
 !-------   END:  modify stuff above here -------------------------------
 !-----------------------------------------------------------------------
 
-      IF( (radopt.eq.1.or.radopt.eq.2) .and. iice.ne.1 .and. ptype.ge.1 )THEN
+      IF( (radopt.ge.1) .and. iice.ne.1 .and. ptype.ge.1 )THEN
         if(myid.eq.0)then
         print *
         print *,'  radopt   = ',radopt

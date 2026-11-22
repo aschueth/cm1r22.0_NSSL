@@ -141,6 +141,7 @@ SRC   = constants.F \
 	poiss.F \
 	sfcphys.F \
 	singleton.F \
+	rad_rrtmgp.F \
 	radiation_driver.F \
 	solve1.F \
 	solve2.F \
@@ -239,7 +240,7 @@ goddard.o: constants.o input.o cm1libs.o
 hifrq.o: input.o constants.o cm1libs.o adv.o bc.o ib_module.o writeout_nc.o comm.o eddy_recycle.o
 ib_module.o: input.o constants.o bc.o comm.o
 init3d.o:  constants.o input.o misclibs.o cm1libs.o bc.o comm.o module_mp_nssl_2mom.o poiss.o parcel.o ib_module.o turb.o eddy_recycle.o adv.o
-init_physics.o: constants.o input.o sfclay.o slab.o radtrns3d.o irrad3d.o goddard.o module_ra_rrtmg_lw.o module_ra_rrtmg_sw.o module_sf_mynn.o module_sf_myjsfc.o sf_sfclayrev.o cu_ntiedtke.o
+init_physics.o: constants.o input.o sfclay.o slab.o radtrns3d.o irrad3d.o goddard.o module_ra_rrtmg_lw.o module_ra_rrtmg_sw.o module_sf_mynn.o module_sf_myjsfc.o sf_sfclayrev.o cu_ntiedtke.o rad_rrtmgp.o
 init_surface.o: constants.o input.o oml.o 
 init_terrain.o: constants.o input.o bc.o comm.o adv_routines.o
 interp_routines.o: input.o
@@ -270,7 +271,8 @@ parcel.o: constants.o input.o cm1libs.o bc.o comm.o writeout_nc.o
 pdef.o: input.o bc.o comm.o
 pdcomp.o: constants.o input.o poiss.o ib_module.o
 poiss.o: input.o singleton.o
-radiation_driver.o: constants.o input.o bc.o radtrns3d.o module_ra_etc.o module_ra_rrtmg_lw.o module_ra_rrtmg_sw.o
+rad_rrtmgp.o: input.o constants.o module_ra_rrtmg_lw.o
+radiation_driver.o: constants.o input.o bc.o radtrns3d.o module_ra_etc.o module_ra_rrtmg_lw.o module_ra_rrtmg_sw.o rad_rrtmgp.o
 radtrns3d.o: irrad3d.o sorad3d.o radlib3d.o
 restart_nc.o: 
 restart_write.o: input.o writeout_nc.o lsnudge.o restart_nc.o
