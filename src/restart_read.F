@@ -1,5 +1,6 @@
   MODULE restart_read_module
 
+  use restart_nc_module
   implicit none
 
   private
@@ -33,8 +34,9 @@
   integer :: dk2i1,dk2i2,dk2j1,dk2j2
   integer :: dk3i1,dk3i2,dk3j1,dk3j2
 
-    ! note: only format 1 (binary) can be done, for now !
-    ! (netcdf format will be added in near future) !
+    ! Both binary and netcdf restart files are read with the same
+    ! record-based logic; for netcdf files, restart_nc.F supplies the
+    ! data (see rnc_on).
   integer, parameter ::    restart_read_format   = 1
 
   CONTAINS
@@ -220,6 +222,7 @@
       real, dimension(:), allocatable :: rx,ry,rz,rxu,ryv,rzw
       double precision, dimension(:), allocatable :: dptmp
       integer :: in_file
+      character(len=maxstring) :: ncname
       logical :: openrst,opens,openu,openv,openw,openinfo
       integer :: open_nifiles,open_nxfiles,open_sfiles,open_ufiles,open_vfiles,open_wfiles
       real :: cm1rversion_old
@@ -274,6 +277,18 @@
   myid0:  &
   IF( myid.eq.0 )THEN
 
+    ! netcdf restart file?  (checked first if restart_format = 2)
+    ncname = 'cm1rst_XXXXXX.nc'
+    write(ncname(8:13),101) rstnum
+    if( restart_format.eq.2 )then
+      print *
+      print *,'  trying fname = ',trim(ncname)
+      if( rnc_open(ncname) )then
+        filenametype = 2
+        doit = .false.
+      endif
+    endif
+
     fileloop:  &
     do while( doit )
 
@@ -293,6 +308,15 @@
         write(fname( 9:14),101) 0
         write(fname(17:22),101) rstnum
       else
+        ! no binary files; try netcdf file (if not tried already):
+        if( restart_format.ne.2 )then
+          print *
+          print *,'  trying fname = ',trim(ncname)
+          if( rnc_open(ncname) )then
+            filenametype = 2
+            exit fileloop
+          endif
+        endif
         print *
         print *,'  Could not find restart files '
         print *
@@ -389,18 +413,22 @@
   IF( restart_read_format.eq.1 )THEN
 
     if(myid.eq.0)then
-      read(rstfile,err=7001) cm1rversion_old
+      if( rnc_on )then
+        call hdr_get(rstfile,cm1rversion_old)
+      else
+        read(rstfile,err=7001) cm1rversion_old
+      endif
       if( cm1rversion_old.lt.21.999 ) go to 7001
-      read(rstfile) confignum_old
-      read(rstfile) nxold
-      read(rstfile) nyold
-      read(rstfile) nzold
-      read(rstfile) ngxyold
+      call hdr_get(rstfile,confignum_old)
+      call hdr_get(rstfile,nxold)
+      call hdr_get(rstfile,nyold)
+      call hdr_get(rstfile,nzold)
+      call hdr_get(rstfile,ngxyold)
       if(myid.eq.0) print *,'  nxold,nyold,nzold = ',nxold,nyold,nzold
-      read(rstfile) restart_filetype_old
-      read(rstfile) numprocs_old
-      read(rstfile) ppnode_old
-      read(rstfile) nodes_old
+      call hdr_get(rstfile,restart_filetype_old)
+      call hdr_get(rstfile,numprocs_old)
+      call hdr_get(rstfile,ppnode_old)
+      call hdr_get(rstfile,nodes_old)
     endif
 
 #ifdef MPI
@@ -504,10 +532,10 @@
           enddo
         enddo
       else
-        read(rstfile) i1old
-        read(rstfile) i2old
-        read(rstfile) j1old
-        read(rstfile) j2old
+        call hdr_get(rstfile,i1old)
+        call hdr_get(rstfile,i2old)
+        call hdr_get(rstfile,j1old)
+        call hdr_get(rstfile,j2old)
       endif
     endif
 
@@ -515,34 +543,34 @@
     IF(myid.eq.0)THEN
       ! only processor 0 has these variables:
 
-      read(rstfile) noutstat0
-      read(rstfile) nout2ds0
-      read(rstfile) nout3ds0
-      read(rstfile) nout3du0
-      read(rstfile) nout3dv0
-      read(rstfile) nout3dw0
-      read(rstfile) nout3dxv0
-      read(rstfile) nout3dyv0
-      read(rstfile) nout3dzv0
-      read(rstfile) noutdiags0
-      read(rstfile) noutdiagw0
-      read(rstfile) noutazims0
-      read(rstfile) noutazimw0
-      read(rstfile) noutparcel0
-      read(rstfile) nouthifrq0
-      read(rstfile) nconfig
+      call hdr_get(rstfile,noutstat0)
+      call hdr_get(rstfile,nout2ds0)
+      call hdr_get(rstfile,nout3ds0)
+      call hdr_get(rstfile,nout3du0)
+      call hdr_get(rstfile,nout3dv0)
+      call hdr_get(rstfile,nout3dw0)
+      call hdr_get(rstfile,nout3dxv0)
+      call hdr_get(rstfile,nout3dyv0)
+      call hdr_get(rstfile,nout3dzv0)
+      call hdr_get(rstfile,noutdiags0)
+      call hdr_get(rstfile,noutdiagw0)
+      call hdr_get(rstfile,noutazims0)
+      call hdr_get(rstfile,noutazimw0)
+      call hdr_get(rstfile,noutparcel0)
+      call hdr_get(rstfile,nouthifrq0)
+      call hdr_get(rstfile,nconfig)
       ! ghb: are comms needed for these variables?
 
-      read(rstfile) wbcold
-      read(rstfile) ebcold
-      read(rstfile) sbcold
-      read(rstfile) nbcold
-      read(rstfile) bbcold
-      read(rstfile) tbcold
-      read(rstfile) old_ptype
-      read(rstfile) old_ipbl
-      read(rstfile) old_sfcmodel
-      read(rstfile) old_sgsmodel
+      call hdr_get(rstfile,wbcold)
+      call hdr_get(rstfile,ebcold)
+      call hdr_get(rstfile,sbcold)
+      call hdr_get(rstfile,nbcold)
+      call hdr_get(rstfile,bbcold)
+      call hdr_get(rstfile,tbcold)
+      call hdr_get(rstfile,old_ptype)
+      call hdr_get(rstfile,old_ipbl)
+      call hdr_get(rstfile,old_sfcmodel)
+      call hdr_get(rstfile,old_sgsmodel)
       if( old_ptype .ne. ptype )then
         print *
         print *,'  Cannot change ptype on a restart '
@@ -624,9 +652,9 @@
           print *
         endif
       endif
-      read(rstfile) maxxold
-      read(rstfile) maxyold
-      read(rstfile) maxzold
+      call hdr_get(rstfile,maxxold)
+      call hdr_get(rstfile,maxyold)
+      call hdr_get(rstfile,maxzold)
       if( interp_on_restart )then
         if( ((maxx-minx)-maxxold).gt.0.1*min_dx .or.  &
             ((maxy-miny)-maxyold).gt.0.1*min_dy .or.  &
@@ -648,69 +676,69 @@
           call stopcm1
         endif
       endif
-      read(rstfile) nstep
-      read(rstfile) srec
-      read(rstfile) sirec
-      read(rstfile) urec
-      read(rstfile) vrec
-      read(rstfile) wrec
-      read(rstfile) nrec
-      read(rstfile) mrec
-      read(rstfile) prec
-      read(rstfile) trecs
-      read(rstfile) trecw
-      read(rstfile) arecs
-      read(rstfile) arecw
-      read(rstfile) mvrec
-      read(rstfile) nwrite
-      read(rstfile) nwritet
-      read(rstfile) nwritea
-      read(rstfile) nwritemv
-      read(rstfile) nwriteh
-      read(rstfile) nrst
-      read(rstfile) nstatout
-      read(rstfile) ndt
-      read(rstfile) icenter
-      read(rstfile) jcenter
-      read(rstfile) old_format
-      read(rstfile) old_filetype
-      read(rstfile) dt
-      read(rstfile) dtlast
-      read(rstfile) xcenter
-      read(rstfile) ycenter
-      read(rstfile) umove
-      read(rstfile) vmove
-      read(rstfile) umovesfc
-      read(rstfile) vmovesfc
-      read(rstfile) umovem1
-      read(rstfile) vmovem1
-      read(rstfile) umovem2
-      read(rstfile) vmovem2
-      read(rstfile) domainlocx
-      read(rstfile) domainlocy
-      read(rstfile) adaptmovetim
-      read(rstfile) cflmax
-      read(rstfile) mtime
-      read(rstfile) stattim
-      read(rstfile) taptim
-      read(rstfile) rsttim
-      read(rstfile) radtim
-      read(rstfile) prcltim
-      read(rstfile) restart_time
-      read(rstfile) spinup_t2p
-      read(rstfile) adt
-      read(rstfile) adtlast
-      read(rstfile) acfl
-      read(rstfile) dbldt
-      read(rstfile) mass1
-      read(rstfile) avgsfcu
-      read(rstfile) avgsfcv
-      read(rstfile) avgsfcs
-      read(rstfile) avgsfcsu
-      read(rstfile) avgsfcsv
-      read(rstfile) avgsfct
-      read(rstfile) avgsfcq
-      read(rstfile) avgsfcp
+      call hdr_get(rstfile,nstep)
+      call hdr_get(rstfile,srec)
+      call hdr_get(rstfile,sirec)
+      call hdr_get(rstfile,urec)
+      call hdr_get(rstfile,vrec)
+      call hdr_get(rstfile,wrec)
+      call hdr_get(rstfile,nrec)
+      call hdr_get(rstfile,mrec)
+      call hdr_get(rstfile,prec)
+      call hdr_get(rstfile,trecs)
+      call hdr_get(rstfile,trecw)
+      call hdr_get(rstfile,arecs)
+      call hdr_get(rstfile,arecw)
+      call hdr_get(rstfile,mvrec)
+      call hdr_get(rstfile,nwrite)
+      call hdr_get(rstfile,nwritet)
+      call hdr_get(rstfile,nwritea)
+      call hdr_get(rstfile,nwritemv)
+      call hdr_get(rstfile,nwriteh)
+      call hdr_get(rstfile,nrst)
+      call hdr_get(rstfile,nstatout)
+      call hdr_get(rstfile,ndt)
+      call hdr_get(rstfile,icenter)
+      call hdr_get(rstfile,jcenter)
+      call hdr_get(rstfile,old_format)
+      call hdr_get(rstfile,old_filetype)
+      call hdr_get(rstfile,dt)
+      call hdr_get(rstfile,dtlast)
+      call hdr_get(rstfile,xcenter)
+      call hdr_get(rstfile,ycenter)
+      call hdr_get(rstfile,umove)
+      call hdr_get(rstfile,vmove)
+      call hdr_get(rstfile,umovesfc)
+      call hdr_get(rstfile,vmovesfc)
+      call hdr_get(rstfile,umovem1)
+      call hdr_get(rstfile,vmovem1)
+      call hdr_get(rstfile,umovem2)
+      call hdr_get(rstfile,vmovem2)
+      call hdr_get(rstfile,domainlocx)
+      call hdr_get(rstfile,domainlocy)
+      call hdr_get(rstfile,adaptmovetim)
+      call hdr_get(rstfile,cflmax)
+      call hdr_get(rstfile,mtime)
+      call hdr_get(rstfile,stattim)
+      call hdr_get(rstfile,taptim)
+      call hdr_get(rstfile,rsttim)
+      call hdr_get(rstfile,radtim)
+      call hdr_get(rstfile,prcltim)
+      call hdr_get(rstfile,restart_time)
+      call hdr_get(rstfile,spinup_t2p)
+      call hdr_get(rstfile,adt)
+      call hdr_get(rstfile,adtlast)
+      call hdr_get(rstfile,acfl)
+      call hdr_get(rstfile,dbldt)
+      call hdr_get(rstfile,mass1)
+      call hdr_get(rstfile,avgsfcu)
+      call hdr_get(rstfile,avgsfcv)
+      call hdr_get(rstfile,avgsfcs)
+      call hdr_get(rstfile,avgsfcsu)
+      call hdr_get(rstfile,avgsfcsv)
+      call hdr_get(rstfile,avgsfct)
+      call hdr_get(rstfile,avgsfcq)
+      call hdr_get(rstfile,avgsfcp)
       allocate( xhref0(1-ngxyold:nxold+ngxyold+1) )
       xhref0 = 0.0
       allocate( xfref0(1-ngxyold:nxold+ngxyold+1) )
@@ -723,12 +751,12 @@
       sigma0 = 0.0
       allocate( sigmaf0(0:nzold+2) )
       sigmaf0 = 0.0
-      read(rstfile) xhref0
-      read(rstfile) xfref0
-      read(rstfile) yhref0
-      read(rstfile) yfref0
-      read(rstfile) sigma0
-      read(rstfile) sigmaf0
+      call hdr_get(rstfile,xhref0)
+      call hdr_get(rstfile,xfref0)
+      call hdr_get(rstfile,yhref0)
+      call hdr_get(rstfile,yfref0)
+      call hdr_get(rstfile,sigma0)
+      call hdr_get(rstfile,sigmaf0)
 
       ! ghb: some day, may need to use zh instead of sigma
       z1 = sigma0(1)
@@ -1187,29 +1215,29 @@
     IF( myid.eq.0 )THEN
 
       IF( restart_read_format.eq.1 )THEN
-        read(rstfile) nbudgetfoo
-        read(rstfile) numqfoo
+        call hdr_get(rstfile,nbudgetfoo)
+        call hdr_get(rstfile,numqfoo)
         if(myid.eq.0) print *
         if(myid.eq.0) print *,'  nbudget (old,new) = ',nbudgetfoo,nbudget
         if(myid.eq.0) print *,'  numq    (old,new) = ',numqfoo,numq
         if(myid.eq.0) print *
         if( nbudgetfoo.eq.nbudget )then
-          read(rstfile) qbudget
+          call hdr_get(rstfile,qbudget)
         else
           allocate( dptmp(nbudgetfoo) )
           dptmp = 0.0
-          read(rstfile) dptmp
+          call hdr_get(rstfile,dptmp)
           deallocate( dptmp )
           qbudget = 0.0
         endif
         if( numqfoo.eq.numq )then
-          read(rstfile) asq
-          read(rstfile) bsq
+          call hdr_get(rstfile,asq)
+          call hdr_get(rstfile,bsq)
         else
           allocate( dptmp(numqfoo) )
           dptmp = 0.0
-          read(rstfile) dptmp
-          read(rstfile) dptmp
+          call hdr_get(rstfile,dptmp)
+          call hdr_get(rstfile,dptmp)
           deallocate( dptmp )
           asq = 0.0
           bsq = 0.0
@@ -1243,20 +1271,20 @@
     if( interp_on_restart )then
       allocate( dumz(0:nzold+1) )
       dumz = 0.0
-      read(rstfile) dumz
+      call hdr_get(rstfile,dumz)
       do k=1,nk
         kk = iz(k)
         ug(k) = (1.0-rz(k))*dumz(kk) + rz(k)*dumz(kk+1)
       enddo
-      read(rstfile) dumz
+      call hdr_get(rstfile,dumz)
       do k=1,nk
         kk = iz(k)
         vg(k) = (1.0-rz(k))*dumz(kk) + rz(k)*dumz(kk+1)
       enddo
       deallocate( dumz )
     else
-      read(rstfile) ug
-      read(rstfile) vg
+      call hdr_get(rstfile,ug)
+      call hdr_get(rstfile,vg)
     endif
     endif
 
@@ -1308,7 +1336,7 @@
 
     !------------------
     ! one restart file (per restart time):
-    IF(myid.eq.0)THEN
+    IF( myid.eq.0 .and. .not. rnc_on )THEN
 
       do i=1,maxstring
         fname(i:i) = ' '
@@ -2640,37 +2668,37 @@
           allocate( dumz(0:nzold+1) )
           dumz = 0.0
           !---
-          read(rstfile) dumz
+          call hdr_get(rstfile,dumz)
           do k=1,nk
             kk = iz(k)
             gamk(k) = (1.0-rz(k))*dumz(kk) + rz(k)*dumz(kk+1)
           enddo
           !---
-          read(rstfile) dumz
+          call hdr_get(rstfile,dumz)
           do k=1,nk
             kk = iz(k)
             kmw(k) = (1.0-rz(k))*dumz(kk) + rz(k)*dumz(kk+1)
           enddo
           !---
-          read(rstfile) dumz
+          call hdr_get(rstfile,dumz)
           do k=1,nk
             kk = iz(k)
             ufw(k) = (1.0-rz(k))*dumz(kk) + rz(k)*dumz(kk+1)
           enddo
           !---
-          read(rstfile) dumz
+          call hdr_get(rstfile,dumz)
           do k=1,nk
             kk = iz(k)
             vfw(k) = (1.0-rz(k))*dumz(kk) + rz(k)*dumz(kk+1)
           enddo
           !---
-          read(rstfile) dumz
+          call hdr_get(rstfile,dumz)
           do k=1,nk
             kk = iz(k)
             u1b(k) = (1.0-rz(k))*dumz(kk) + rz(k)*dumz(kk+1)
           enddo
           !---
-          read(rstfile) dumz
+          call hdr_get(rstfile,dumz)
           do k=1,nk
             kk = iz(k)
             v1b(k) = (1.0-rz(k))*dumz(kk) + rz(k)*dumz(kk+1)
@@ -2678,12 +2706,12 @@
           !---
           deallocate( dumz )
         else
-         read(rstfile) gamk
-         read(rstfile) kmw
-         read(rstfile) ufw
-         read(rstfile) vfw
-         read(rstfile) u1b
-         read(rstfile) v1b
+         call hdr_get(rstfile,gamk)
+         call hdr_get(rstfile,kmw)
+         call hdr_get(rstfile,ufw)
+         call hdr_get(rstfile,vfw)
+         call hdr_get(rstfile,u1b)
+         call hdr_get(rstfile,v1b)
         endif
       endif
 #ifdef MPI
@@ -2762,20 +2790,20 @@
     if( in_file.eq.in_file_yes )then
 
         if( myid.eq.0 )then
-           read(rstfile) ntim_old
-           read(rstfile) ntavr_old
-           read(rstfile) nsfctavr_old
-           read(rstfile) keta_old
-           read(rstfile) utav_old
-           read(rstfile) vtav_old
-           read(rstfile) wtav_old
-           read(rstfile) ttav_old
-           read(rstfile) qtav_old
-           read(rstfile) etav_old
-           read(rstfile) uutav_old
-           read(rstfile) vvtav_old
-           read(rstfile) ntavg
-           read(rstfile) rtavg
+           call hdr_get(rstfile,ntim_old)
+           call hdr_get(rstfile,ntavr_old)
+           call hdr_get(rstfile,nsfctavr_old)
+           call hdr_get(rstfile,keta_old)
+           call hdr_get(rstfile,utav_old)
+           call hdr_get(rstfile,vtav_old)
+           call hdr_get(rstfile,wtav_old)
+           call hdr_get(rstfile,ttav_old)
+           call hdr_get(rstfile,qtav_old)
+           call hdr_get(rstfile,etav_old)
+           call hdr_get(rstfile,uutav_old)
+           call hdr_get(rstfile,vvtav_old)
+           call hdr_get(rstfile,ntavg)
+           call hdr_get(rstfile,rtavg)
           print *
           print *,'  ntim,ntim_old         = ',ntim,ntim_old
           print *,'  ntavr,ntavr_old       = ',ntavr,ntavr_old
@@ -3036,7 +3064,7 @@
 
       if( myid.eq.0 )then
         if( restart_read_format.eq.1 )then
-          read(rstfile) nvar
+          call hdr_get(rstfile,nvar)
 #ifdef NETCDF
         elseif( restart_read_format.eq.2 )then
           call disp_err( nf90_inq_varid(ncid,"numparcels",varid) , .true. )
@@ -3058,7 +3086,7 @@
             IF( nvar.eq.nparcels )THEN
               ! easy:  restart file matches current config
               if( restart_read_format.eq.1 )then
-                read(rstfile) ploc
+                call hdr_get(rstfile,ploc)
 #ifdef NETCDF
               elseif( restart_read_format.eq.2 )then
                 call disp_err( nf90_inq_varid(ncid,"ploc",varid) , .true. )
@@ -3086,7 +3114,7 @@
               if( myid.eq.0 ) print *,'  start pfoo ' 
               allocate( pfoo(nvar,3) )
               if( restart_read_format.eq.1 )then
-                read(rstfile) pfoo
+                call hdr_get(rstfile,pfoo)
 #ifdef NETCDF
               elseif( restart_read_format.eq.2 )then
                 call disp_err( nf90_inq_varid(ncid,"ploc",varid) , .true. )
@@ -3425,6 +3453,7 @@
       if(openu)    close(unit=ufile)
       if(openv)    close(unit=vfile)
       if(openw)    close(unit=wfile)
+      if(rnc_on)   call rnc_close()
       if(open_nifiles.ge.1)then
         do n=1,open_nifiles
           nfile = 1000 + 0*nfiles + n
@@ -3742,14 +3771,23 @@
     logical, intent(in) :: interp_on_restart
 
     integer :: k,kk,n
+    real, dimension(:,:), allocatable :: tmp
 #ifdef NETCDF
     integer :: varid,ncstatus
 #endif
 
     if( restart_read_format.eq.1 )then
-      do k=1,nzold
-        read(rstfile) dum(1:ndum,k)
-      enddo
+      if( rnc_on )then
+        ! netcdf: one 2D variable
+        allocate( tmp(ndum,nzold) )
+        call hdr_get(rstfile,tmp)
+        dum(1:ndum,1:nzold) = tmp
+        deallocate( tmp )
+      else
+        do k=1,nzold
+          read(rstfile) dum(1:ndum,k)
+        enddo
+      endif
 #ifdef NETCDF
     elseif( restart_read_format.eq.2 )then
       ncstatus = nf90_inq_varid(ncid,aname,varid)
@@ -4527,7 +4565,11 @@
 
       if( restart_read_filetype.eq.1 .or. restart_read_filetype.eq.2 )then
 
-        read(nfile,rec=orec) ((dat2(i,j),i=1,nxr),j=1,nyr)
+        if( rnc_on )then
+          call rnc_get_slice(nfile-sfile+1,orec,nxr,nyr,dat2(1:nxr,1:nyr))
+        else
+          read(nfile,rec=orec) ((dat2(i,j),i=1,nxr),j=1,nyr)
+        endif
         orec = orec+1
 
       elseif( restart_read_filetype.eq.3 .or. restart_read_filetype.eq.4 )then
@@ -4938,11 +4980,19 @@
     integer :: ierr
 
     if(doinfo)then
-      read(infofile) in_file
-      read(infofile) oorecs
-      read(infofile) oorecu
-      read(infofile) oorecv
-      read(infofile) oorecw
+      if( rnc_on )then
+        call rnc_get_info(in_file)
+        call rnc_get_info(oorecs)
+        call rnc_get_info(oorecu)
+        call rnc_get_info(oorecv)
+        call rnc_get_info(oorecw)
+      else
+        read(infofile) in_file
+        read(infofile) oorecs
+        read(infofile) oorecu
+        read(infofile) oorecv
+        read(infofile) oorecw
+      endif
       if(myid.eq.0)then
       print *,'  inside readinfo:'
       print *,'    text    = ',trim(text)
@@ -4953,7 +5003,11 @@
       print *,'    oorecw  = ',oorecw
       endif
       if(present(num))then
-        read(infofile) num
+        if( rnc_on )then
+          call rnc_get_info(num)
+        else
+          read(infofile) num
+        endif
         if(myid.eq.0) print *,'    num     = ',num
       endif
     endif

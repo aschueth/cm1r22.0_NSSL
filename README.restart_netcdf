@@ -1,0 +1,59 @@
+Brief User's Guide to netcdf-format restart files in CM1 (restart_format = 2)
+
+(Port of the cm1r22.0 restart system to netcdf; see src/restart_nc.F)
+
+-------------------------------------------------------------------------
+How to use:
+
+  1. Compile CM1 with netcdf (uncomment the NETCDF lines in src/Makefile).
+     The netcdf library must support netcdf-4 (HDF5) files.
+
+  2. In namelist.input (param16):
+        restart_format   = 2,
+        restart_filetype = 2,      (the only option for netcdf)
+
+  3. Restart files are named  cm1rst_XXXXXX.nc  (XXXXXX = restart number).
+
+  4. To restart, set irst = 1 and rstnum = XXXXXX, as usual.  cm1 reads
+     whichever format it finds: with restart_format = 2 it looks for
+     cm1rst_XXXXXX.nc first, otherwise it looks for binary files first.
+     So a run can be restarted from binary files and continue writing
+     netcdf files, or vice versa.
+
+All cm1r22.0 restart capabilities work with netcdf files:  changing
+namelist settings on restart (eg, adding parcels or tracers), changing the
+number of processors, and interpolating to a new grid on restart (see
+README.interp_on_restart).  Restarted runs give bit-for-bit the same
+results whether they start from binary or netcdf files.
+
+-------------------------------------------------------------------------
+Limitations:
+
+  - Only restart_filetype = 2:  processor 0 gathers all data and writes
+    one file.  For very large MPI runs (thousands of processors), binary
+    files with restart_filetype = 3 or 4 are much faster.
+
+  - Netcdf restart files from cm1r21 and earlier cannot be used.
+
+-------------------------------------------------------------------------
+What is in the file:
+
+  - Each field is a named variable, eg:  ua(zh,yh,xf), tha(zh,yh,xh),
+    qv, qc, tkea(zf,yh,xh), tsk(yh,xh), ...
+    (dimensions: xh,yh,zh = scalar points; xf,yf,zf = staggered points)
+    Fields that appear more than once get a suffix, eg: tavg, tavg_2, ...
+
+  - Scalars and small arrays (time step, time, counters, grid info,
+    domain size, budgets, parcel locations, ...) are also named
+    variables, eg:  nstep, mtime, dt, nx, ptype, sigma, ploc.
+
+  - Tables that keep the order in which cm1 wrote the data:
+        rst_hdr_names, rst_info, rst_rec_[s,u,v,w]_var, rst_rec_[s,u,v,w]_lev
+    These allow restart_read to use exactly the same logic for binary and
+    netcdf files.
+
+  Fields can be viewed with ncview, python, etc.  Values may be modified
+  (eg, adding a perturbation to tha before restarting), but do not rename
+  variables, change their dimensions, or modify the rst_* tables.
+  Note: when the grid is changed on restart (interpolation), cm1 uses
+  thtot and pptot (full theta and pi) instead of tha and ppi.

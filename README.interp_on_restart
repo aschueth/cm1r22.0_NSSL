@@ -15,8 +15,8 @@ The new domain must be equal in size, or smaller than, the domain from the
 previous simulation.  In other words, you cannot make the domain larger in 
 any direction on a restart. 
 
-Note: this option only works for restart_format=1 (binary-format output files)
-at the moment. 
+Note: this option works with binary (restart_format=1) and netcdf 
+(restart_format=2) restart files.
 
 Note: this option is new and has not been extensively tested, so please send 
 questions and bug fixes to the email address below if you find an issue. 
