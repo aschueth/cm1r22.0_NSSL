@@ -128,6 +128,7 @@
         ! end_solve2
 
       use input
+      use nest_module, only : nest_ghost_u,nest_ghost_v,nest_ghost_w,nest_ghost_s,nv_w,nv_tke,nv_th,nv_pi,nv_q
       use constants, only : g,rd,rv,cp,cpv,cpl,cpi,cv,cvv,reps,repsm1,  &
                             cpdrd,rddcv,rovcp,p00,pi,epsilon,cmemin,th0r,nrkmax
       use bc_module, only : bcp,bcs,bcu,bcv,bcw,bcwsfc,bc2d,radbcew4,radbcns4
@@ -278,6 +279,7 @@
 ! Arrays and variables defined inside solve
 
       integer :: i,j,k,n,nrk,bflag,pdef,diffit,k1,k2,ii
+      double precision :: tnest
       integer :: reqc
 
       real :: delqv,delpi,delth,delt,fac,epsd,dheat,dz1,xs
@@ -328,6 +330,9 @@
       DO NRK=1,nrkmax
 
         dttmp=dt/float(nrkmax+1-nrk)
+        ! one-way nest:  model time at the end of this RK step
+        tnest = mtime+dble(dttmp)
+        if( nrk.eq.nrkmax ) tnest = mtime+dbldt
 
 !--------------------------------------------------------------------
 !  Calculate misc. variables
@@ -1358,7 +1363,8 @@
 !--------------------------------------------------------------------
 !  radbc
 
-        if(irbc.eq.4)then
+        ! (not in a one-way nest:  its boundary faces come from the parent)
+        if( irbc.eq.4 .and. nest_read.eq.0 )then
 
           if(ibw.eq.1 .or. ibe.eq.1)then
             call radbcew4(ruf,radbcw,radbce,ua,u3d,dttmp)
@@ -1767,17 +1773,20 @@
 !  bcs and comms:
 
       call bcu(u3d)
+      if( nest_read.eq.1 ) call nest_ghost_u(tnest,u3d)
 #ifdef MPI
       call comm_3u_start(u3d,uw31,uw32,ue31,ue32,   &
                              us31,us32,un31,un32,reqs_u)
 #endif
       call bcv(v3d)
+      if( nest_read.eq.1 ) call nest_ghost_v(tnest,v3d)
 #ifdef MPI
       call comm_3v_start(v3d,vw31,vw32,ve31,ve32,   &
                              vs31,vs32,vn31,vn32,reqs_v)
 #endif
       call bcw(w3d,1)
       if(terrain_flag) call bcwsfc(gz,dzdx,dzdy,u3d,v3d,w3d)
+      if( nest_read.eq.1 ) call nest_ghost_w(tnest,w3d,nv_w)
 #ifdef MPI
       call comm_3w_start(w3d,ww31,ww32,we31,we32,   &
                              ws31,ws32,wn31,wn32,reqs_w)
@@ -1788,10 +1797,12 @@
         call comm_1s_start(rho,pw1,pw2,pe1,pe2,ps1,ps2,pn1,pn2,reqs_s)
 #endif
         call bcp(pp3d)
+        if( nest_read.eq.1 ) call nest_ghost_s(tnest,pp3d,nv_pi)
 #ifdef MPI
         call comm_1s_start(pp3d,vw1,vw2,ve1,ve2,vs1,vs2,vn1,vn2,reqs_x)
 #endif
         call bcs(th3d)
+        if( nest_read.eq.1 ) call nest_ghost_s(tnest,th3d,nv_th)
 #ifdef MPI
         call comm_3s_start(th3d,rw31,rw32,re31,re32,   &
                                 rs31,rs32,rn31,rn32,reqs_y)
@@ -1799,6 +1810,7 @@
         IF(imoist.eq.1)THEN
           do n=1,numq
             call bcs(q3d(ib,jb,kb,n))
+            if( nest_read.eq.1 ) call nest_ghost_s(tnest,q3d(ib,jb,kb,n),nv_q+n)
 #ifdef MPI
             call comm_3s_start(q3d(ib,jb,kb,n)  &
                        ,qw31(1,1,1,n),qw32(1,1,1,n),qe31(1,1,1,n),qe32(1,1,1,n)     &
@@ -1927,6 +1939,7 @@
         ENDIF
 
           call bcw(tke3d,1)
+          if( nest_read.eq.1 ) call nest_ghost_w(tnest,tke3d,nv_tke)
 #ifdef MPI
           call comm_3t_start(tke3d,tkw1,tkw2,tke1,tke2,   &
                                    tks1,tks2,tkn1,tkn2,reqs_tk)

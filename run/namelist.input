@@ -447,3 +447,23 @@
    cnoh    = 4.e4,  ! for single moment only
  /
 
+ &nest_params
+ nest_write   = 0,
+ nest_wfrq    = 10.0,
+ nest_wstart  = 0.0,
+ nest_wx1     = 0.0,
+ nest_wx2     = 0.0,
+ nest_wy1     = 0.0,
+ nest_wy2     = 0.0,
+ nest_read    = 0,
+ nest_x0      = 0.0,
+ nest_y0      = 0.0,
+ nest_t0      = -1.0,
+ nest_nrelax  = 10,
+ nest_taubdy  = -1.0,
+ nest_sbc     = 2,
+ nest_znudge  = 0.0,
+ nest_dznudge = 1000.0,
+ nest_tautop  = 30.0,
+ /
+

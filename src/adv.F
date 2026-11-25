@@ -22,7 +22,7 @@
                         itb,ite,jtb,jte,                &
                         ib3d,ie3d,jb3d,je3d,kb3d,ke3d,nout3d,  &
                         cmp,imp,jmp,kmp,  &
-                        ibw,ibe,ibs,ibn,wbc,ebc,sbc,nbc, &
+                        ibw,ibe,ibs,ibn,wbc,ebc,sbc,nbc,nest_read, &
                         advwenos,weno_order,kdiff6,mdiff,axisymm,do_ib,stat_qsrc, &
                         terrain_flag,pdscheme,dolsw,psolver,  &
                         dx,dy,dz,rdx,rdy,rdz,  &
@@ -101,16 +101,17 @@
       doitw = .false.
       doite = .false.
 
-      IF(wbc.eq.2 .and. ibw.eq.1) doitw = .true.
-      IF(ebc.eq.2 .and. ibe.eq.1) doite = .true.
+      ! (open bc inflow treatment; not for a nest, whose ghost points hold parent values)
+      IF(wbc.eq.2 .and. ibw.eq.1 .and. nest_read.eq.0) doitw = .true.
+      IF(ebc.eq.2 .and. ibe.eq.1 .and. nest_read.eq.0) doite = .true.
 
 !-----------------
 
       doits = .false.
       doitn = .false.
 
-      IF(sbc.eq.2 .and. ibs.eq.1) doits = .true.
-      IF(nbc.eq.2 .and. ibn.eq.1) doitn = .true.
+      IF(sbc.eq.2 .and. ibs.eq.1 .and. nest_read.eq.0) doits = .true.
+      IF(nbc.eq.2 .and. ibn.eq.1 .and. nest_read.eq.0) doitn = .true.
 
 !-----------------
 
@@ -941,7 +942,7 @@
       use input, only : ib,ie,jb,je,kb,ke,ni,nj,nk,                                     &
                         itb,ite,jtb,jte,                                                &
                         ibdv,iedv,jbdv,jedv,kbdv,kedv,nudiag,                           &
-                        ibw,ibe,ibs,ibn,wbc,ebc,sbc,nbc,                                &
+                        ibw,ibe,ibs,ibn,wbc,ebc,sbc,nbc,nest_read,                                &
                         hadvordrv,vadvordrv,advwenov,weno_order,                        &
                         kdiff6,idiff,mdiff,difforder,axisymm,do_ib,                     &
                         terrain_flag,dolsw,rdx,rdy,rdz,psolver,                         &
@@ -1024,8 +1025,8 @@
       doitw = .false.
       doite = .false.
 
-      IF(wbc.eq.2 .and. ibw.eq.1) doitw = .true.
-      IF(ebc.eq.2 .and. ibe.eq.1) doite = .true.
+      IF(wbc.eq.2 .and. ibw.eq.1 .and. nest_read.eq.0) doitw = .true.
+      IF(ebc.eq.2 .and. ibe.eq.1 .and. nest_read.eq.0) doite = .true.
 
 !-----------------
 
@@ -1035,8 +1036,8 @@
       doits = .false.
       doitn = .false.
 
-      IF(sbc.eq.2 .and. ibs.eq.1) doits = .true.
-      IF(nbc.eq.2 .and. ibn.eq.1) doitn = .true.
+      IF(sbc.eq.2 .and. ibs.eq.1 .and. nest_read.eq.0) doits = .true.
+      IF(nbc.eq.2 .and. ibn.eq.1 .and. nest_read.eq.0) doitn = .true.
 
 !----------------------------------------------------------------
 
@@ -1903,7 +1904,7 @@
       use input, only : ib,ie,jb,je,kb,ke,ni,nj,nk,                                     &
                         itb,ite,jtb,jte,                                                &
                         ibdv,iedv,jbdv,jedv,kbdv,kedv,nvdiag,                           &
-                        ibw,ibe,ibs,ibn,wbc,ebc,sbc,nbc,                                &
+                        ibw,ibe,ibs,ibn,wbc,ebc,sbc,nbc,nest_read,                                &
                         hadvordrv,vadvordrv,advwenov,weno_order,                        &
                         kdiff6,idiff,mdiff,difforder,axisymm,do_ib,                     &
                         terrain_flag,dolsw,rdx,rdy,rdz,psolver,fcor,                    &
@@ -1972,8 +1973,8 @@
       doitw = .false.
       doite = .false.
 
-      IF(wbc.eq.2 .and. ibw.eq.1) doitw = .true.
-      IF(ebc.eq.2 .and. ibe.eq.1) doite = .true.
+      IF(wbc.eq.2 .and. ibw.eq.1 .and. nest_read.eq.0) doitw = .true.
+      IF(ebc.eq.2 .and. ibe.eq.1 .and. nest_read.eq.0) doite = .true.
 
 !-----------------
 
@@ -1995,8 +1996,8 @@
       doits = .false.
       doitn = .false.
 
-      IF(sbc.eq.2 .and. ibs.eq.1) doits = .true.
-      IF(nbc.eq.2 .and. ibn.eq.1) doitn = .true.
+      IF(sbc.eq.2 .and. ibs.eq.1 .and. nest_read.eq.0) doits = .true.
+      IF(nbc.eq.2 .and. ibn.eq.1 .and. nest_read.eq.0) doitn = .true.
 
 !----------------------------------------------------------------
 
@@ -2862,7 +2863,7 @@
       use input, only : ib,ie,jb,je,kb,ke,ni,nj,nk,                                     &
                         itb,ite,jtb,jte,                                                &
                         ibdv,iedv,jbdv,jedv,kbdv,kedv,nwdiag,                           &
-                        ibw,ibe,ibs,ibn,wbc,ebc,sbc,nbc,                                &
+                        ibw,ibe,ibs,ibn,wbc,ebc,sbc,nbc,nest_read,                                &
                         hadvordrv,vadvordrv,advwenov,weno_order,                        &
                         kdiff6,idiff,mdiff,difforder,axisymm,do_ib,                     &
                         terrain_flag,rdx,rdy,rdz,psolver,                               &
@@ -2934,16 +2935,16 @@
       doitw = .false.
       doite = .false.
 
-      IF(wbc.eq.2 .and. ibw.eq.1) doitw = .true.
-      IF(ebc.eq.2 .and. ibe.eq.1) doite = .true.
+      IF(wbc.eq.2 .and. ibw.eq.1 .and. nest_read.eq.0) doitw = .true.
+      IF(ebc.eq.2 .and. ibe.eq.1 .and. nest_read.eq.0) doite = .true.
 
 !-----------------
 
       doits = .false.
       doitn = .false.
 
-      IF(sbc.eq.2 .and. ibs.eq.1) doits = .true.
-      IF(nbc.eq.2 .and. ibn.eq.1) doitn = .true.
+      IF(sbc.eq.2 .and. ibs.eq.1 .and. nest_read.eq.0) doits = .true.
+      IF(nbc.eq.2 .and. ibn.eq.1 .and. nest_read.eq.0) doitn = .true.
 
 !----------------------------------------------------------------
 

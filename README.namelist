@@ -2211,6 +2211,71 @@
 
 -------------------------------------------------------------------------
 
+  nest_params section:  one-way nesting  (see README.nest)
+
+  A "parent" run writes its state over a region to the file cm1nest.nc;
+  a "nest" run (finer grid, smaller domain) starts from that file and is
+  driven by it at its lateral boundaries.  This section is optional; if
+  it is missing, nesting is off.
+
+  Parent run:
+
+  nest_write   -  Write data for a nest?  (0 = no, 1 = yes)
+                  Requires netCDF.
+
+  nest_wfrq    -  Time between records (s).  A few parent time steps
+                  is reasonable; the nest interpolates linearly in time.
+                  (The nest's time step may not exceed 2*nest_wfrq.)
+
+  nest_wstart  -  Time of the first record (s).
+
+  nest_wx1, nest_wx2, nest_wy1, nest_wy2
+               -  Region to write (m, parent coordinates).  Cover the nest
+                  domain; a margin of ngxy+2 grid points is added, which
+                  holds the nest's ghost points.
+
+  Nest run  (requires wbc = ebc = sbc = nbc = 2, apmasscon = 0,
+             no terrain, psolver = 2, 3, or 7; the parent's cm1nest.nc
+             must be in the run directory):
+
+  nest_read    -  Run as a nest of the data in cm1nest.nc?  (0=no, 1=yes)
+
+  nest_x0, nest_y0
+               -  Location (m, parent coordinates) of the southwest
+                  corner of the nest domain.
+
+  nest_t0      -  Parent time (s) at the start of the nest run.  The
+                  initial conditions are the parent fields at this time.
+                  -1 = time of the first record in cm1nest.nc.
+
+  nest_nrelax  -  Width (grid points) of the lateral relaxation zone.
+                  0 = no relaxation (boundary values only).
+
+  nest_taubdy  -  Relaxation time scale (s) at the boundary; it weakens
+                  linearly to zero across the zone.
+                  -1 = 10*dt.
+
+  nest_sbc     -  Scalars (theta, moisture, TKE) at outflow points:
+                  1 = set from the parent and relaxed everywhere
+                  2 = not set or relaxed where the flow leaves the nest
+                      (default; lets the nest's own cold pool,
+                       precipitation shafts, etc. leave without being
+                       pulled toward the coarser parent fields, which
+                       otherwise warms an outflowing cold pool across the
+                       relaxation zone)
+
+  nest_znudge  -  Nudge every point above this height (m) toward the
+                  parent.  0 = no nudging.
+
+  nest_dznudge -  Depth (m) over which the nudging is ramped in (sin**2).
+
+  nest_tautop  -  Nudging time scale (s) above nest_znudge+nest_dznudge.
+                  (Hail falls ~30-40 m/s; use a short time scale, eg
+                   10-30 s, if the nudged layer controls what falls into
+                   the nest below.)
+
+-------------------------------------------------------------------------
+
 Questions, comments, suggestions?  Submit a post in the CM1 section of 
 https://forum.mmm.ucar.edu/
 

@@ -127,6 +127,7 @@
       use eddy_recycle, only : irecywe,irecysn,jrecywe,jrecysn,krecy,nrecy,do_recycle,     &
                                do_eddy_recyw,do_eddy_recye,do_eddy_recys,do_eddy_recyn,    &
                                tscalefac,taumax
+      use nest_module, only : nest_relax
       use lsnudge_module, only : lsnudge_maxlevels,lsnudge_nmax,lsnudge_count,lsnudgefac,  &
                                  lsnudge_time1,lsnudge_time2
 #ifdef MPI
@@ -587,6 +588,14 @@
         enddo
       endif
       if(timestats.ge.1) time_rdamp=time_rdamp+mytime()
+
+!--------------------------------------------------------------------
+!  one-way nest:  relaxation toward the parent (lateral zone, and aloft)
+
+      IF( nest_read.eq.1 )THEN
+        call nest_relax(dt,mtime,ua,va,wa,tha,qa,uten1,vten1,wten1,thten1,qten)
+        if(timestats.ge.1) time_rdamp=time_rdamp+mytime()
+      ENDIF
 
 !--------------------------------------------------------------------
 !  updraft forcing term for "Fiedler chamber"-type tornado simulations:

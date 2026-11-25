@@ -120,6 +120,7 @@
         ! end_solve3
 
       use input
+      use nest_module, only : nest_ghost_s,nv_th,nv_pi,nv_q
       use constants, only : epsilon
       use bc_module, only : bcp,bcs,bcu,bcv,bcw,bc2d,bcwsfc
 #ifdef MPI
@@ -254,11 +255,13 @@
 !Begin:  message passing
 
           call bcp(pp3d)
+          if( nest_read.eq.1 ) call nest_ghost_s(mtime+dbldt,pp3d,nv_pi)
 #ifdef MPI
           call comm_1s_start(pp3d,vw1,vw2,ve1,ve2,vs1,vs2,vn1,vn2,reqs_x)
 #endif
 
           call bcs(th3d)
+          if( nest_read.eq.1 ) call nest_ghost_s(mtime+dbldt,th3d,nv_th)
 #ifdef MPI
           call comm_3s_start(th3d,rw31,rw32,re31,re32,   &
                                   rs31,rs32,rn31,rn32,reqs_y)
@@ -267,6 +270,7 @@
       IF( imoist.eq.1 )THEN
           DO n=1,numq
             call bcs(q3d(ib,jb,kb,n))
+            if( nest_read.eq.1 ) call nest_ghost_s(mtime+dbldt,q3d(ib,jb,kb,n),nv_q+n)
 #ifdef MPI
             call comm_3s_start(q3d(ib,jb,kb,n)  &
                        ,qw31(1,1,1,n),qw32(1,1,1,n),qe31(1,1,1,n),qe32(1,1,1,n)     &

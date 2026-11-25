@@ -15,7 +15,7 @@
       subroutine pdefx1(xh,arh1,arh2,uh,rho0,gz,rgz,rru,advx,dum,mass,s0,s,dt,flag,west,newwest,east,neweast,reqs_s)
 
       use input, only : ib,ie,jb,je,kb,ke,itb,ite,jtb,jte,  &
-                        ni,nj,nk,ibw,ibe,wbc,ebc,axisymm,   &
+                        ni,nj,nk,ibw,ibe,wbc,ebc,axisymm,nest_read,   &
                         cmp,jmp,kmp,terrain_flag,rdx,       &
                         timestats,time_pdef,mytime
       use bc_module, only : bcs
@@ -77,7 +77,7 @@
           enddo
       ENDIF
 
-        if(wbc.eq.2 .and. ibw.eq.1)then
+        if(wbc.eq.2 .and. ibw.eq.1 .and. nest_read.eq.0)then
           i=1
           !$omp parallel do default(shared)   &
           !$omp private(j,k)
@@ -90,7 +90,7 @@
           enddo
         endif
 
-        if(ebc.eq.2 .and. ibe.eq.1)then
+        if(ebc.eq.2 .and. ibe.eq.1 .and. nest_read.eq.0)then
           i=ni
           !$omp parallel do default(shared)   &
           !$omp private(j,k)
@@ -282,7 +282,7 @@
       subroutine pdefy1(vh,rho0,gz,rgz,rrv,advy,dum,mass,s0,s,dt,flag,south,newsouth,north,newnorth,reqs_s)
 
       use input, only : ib,ie,jb,je,kb,ke,itb,ite,jtb,jte,  &
-                        ni,nj,nk,ibs,ibn,sbc,nbc,axisymm,   &
+                        ni,nj,nk,ibs,ibn,sbc,nbc,axisymm,nest_read,   &
                         cmp,imp,kmp,terrain_flag,rdy,       &
                         timestats,time_pdef,mytime
       use bc_module, only : bcs
@@ -332,7 +332,7 @@
         enddo
       ENDIF
 
-        if(sbc.eq.2 .and. ibs.eq.1)then
+        if(sbc.eq.2 .and. ibs.eq.1 .and. nest_read.eq.0)then
           j=1
           !$omp parallel do default(shared)   &
           !$omp private(i,k)
@@ -345,7 +345,7 @@
           enddo
         endif
 
-        if(nbc.eq.2 .and. ibn.eq.1)then
+        if(nbc.eq.2 .and. ibn.eq.1 .and. nest_read.eq.0)then
           j=nj
           !$omp parallel do default(shared)   &
           !$omp private(i,k)

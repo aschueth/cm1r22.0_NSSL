@@ -184,6 +184,8 @@
       convinit = 0
       wnudge = 0
       setppi = .true.
+      ! one-way nest:  pi' comes from the parent
+      if( nest_read.eq.1 ) setppi = .false.
       maintain_rh = .false.
 
 

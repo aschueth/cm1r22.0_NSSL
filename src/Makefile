@@ -142,6 +142,7 @@ SRC   = constants.F \
 	sfcphys.F \
 	singleton.F \
 	rad_rrtmgp.F \
+	nest.F \
 	radiation_driver.F \
 	solve1.F \
 	solve2.F \
@@ -230,7 +231,7 @@ anelp.o: constants.o input.o misclibs.o bc.o poiss.o comm.o
 azimavg.o: input.o constants.o cm1libs.o writeout_nc.o comm.o bc.o
 base.o: constants.o input.o bc.o comm.o goddard.o cm1libs.o getcape.o
 bc.o: constants.o input.o
-cm1.o: constants.o input.o param.o base.o init3d.o misclibs.o solve1.o solve2.o solve3.o pdcomp.o diff2.o turb.o statpack.o writeout.o restart_write.o restart_read.o radiation_driver.o radtrns3d.o domaindiag.o azimavg.o hifrq.o parcel.o init_physics.o init_surface.o mp_driver.o ib_module.o eddy_recycle.o lsnudge.o
+cm1.o: constants.o input.o param.o base.o init3d.o misclibs.o solve1.o solve2.o solve3.o pdcomp.o diff2.o turb.o statpack.o writeout.o restart_write.o restart_read.o radiation_driver.o radtrns3d.o domaindiag.o azimavg.o hifrq.o parcel.o init_physics.o init_surface.o mp_driver.o ib_module.o eddy_recycle.o lsnudge.o nest.o
 cm1libs.o: input.o constants.o
 comm.o: input.o bc.o
 diff2.o: input.o
@@ -272,18 +273,19 @@ pdef.o: input.o bc.o comm.o
 pdcomp.o: constants.o input.o poiss.o ib_module.o
 poiss.o: input.o singleton.o
 rad_rrtmgp.o: input.o constants.o module_ra_rrtmg_lw.o
+nest.o: constants.o input.o
 radiation_driver.o: constants.o input.o bc.o radtrns3d.o module_ra_etc.o module_ra_rrtmg_lw.o module_ra_rrtmg_sw.o rad_rrtmgp.o
 radtrns3d.o: irrad3d.o sorad3d.o radlib3d.o
 restart_nc.o: 
 restart_write.o: input.o writeout_nc.o lsnudge.o restart_nc.o
 restart_read.o: input.o writeout_nc.o lsnudge.o goddard.o lfoice.o bc.o comm.o restart_nc.o
 sfcphys.o: constants.o input.o cm1libs.o
-solve1.o: constants.o input.o bc.o diff2.o turbtend.o testcase_simple_phys.o eddy_recycle.o lsnudge.o
-solve2.o: constants.o input.o bc.o comm.o adv.o sound.o sounde.o soundns.o soundcb.o anelp.o misclibs.o module_mp_nssl_2mom.o ib_module.o
-solve3.o: constants.o input.o bc.o comm.o adv_routines.o misclibs.o parcel.o lsnudge.o eddy_recycle.o
+solve1.o: constants.o input.o bc.o diff2.o turbtend.o testcase_simple_phys.o eddy_recycle.o lsnudge.o nest.o
+solve2.o: constants.o input.o bc.o comm.o adv.o sound.o sounde.o soundns.o soundcb.o anelp.o misclibs.o module_mp_nssl_2mom.o ib_module.o nest.o
+solve3.o: constants.o input.o bc.o comm.o adv_routines.o misclibs.o parcel.o lsnudge.o eddy_recycle.o nest.o
 sorad3d.o: radlib3d.o
-sound.o: constants.o input.o misclibs.o bc.o comm.o ib_module.o
-sounde.o: constants.o input.o misclibs.o bc.o comm.o ib_module.o
+sound.o: constants.o input.o misclibs.o bc.o comm.o ib_module.o nest.o
+sounde.o: constants.o input.o misclibs.o bc.o comm.o ib_module.o nest.o
 soundcb.o: constants.o input.o misclibs.o bc.o comm.o ib_module.o
 soundns.o: constants.o input.o misclibs.o bc.o ib_module.o
 statpack.o: constants.o input.o maxmin.o cm1libs.o writeout_nc.o misclibs.o

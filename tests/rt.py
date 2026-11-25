@@ -1,9 +1,10 @@
 """Small harness for testing CM1 restart files.
 
-run(name, exe, settings, np=1, restart_from=None)
+run(name, exe, settings, np=1, restart_from=None, files=None)
     Make tests/runs/<name>, copy the run/ data files and namelist.input
     (with `settings` applied), optionally copy restart files from another
-    run directory, and run cm1.  Returns the run directory.
+    run directory, link (files) or copy (copy_files) other files, eg a
+    parent run's cm1nest.nc, and run cm1.  Returns the run directory.
 
 compare(dir_a, dir_b, fname)
     Compare every variable in two netCDF files.  Returns max abs difference
@@ -41,7 +42,8 @@ def link_or_copy(src, dst):
             shutil.copy(src, dst)
 
 
-def run(name, exe, settings, np=1, restart_from=None, namelist=None, timeout=3600):
+def run(name, exe, settings, np=1, restart_from=None, namelist=None, timeout=3600, files=None,
+        copy_files=None):
     d = os.path.join(RUNS, name)
     if os.path.exists(d):
         shutil.rmtree(d)
@@ -56,6 +58,10 @@ def run(name, exe, settings, np=1, restart_from=None, namelist=None, timeout=360
     if restart_from:
         for f in glob.glob(os.path.join(RUNS, restart_from, "cm1rst*")):
             shutil.copy(f, d)
+    for f in files or []:
+        link_or_copy(os.path.abspath(f), os.path.join(d, os.path.basename(f)))
+    for f in copy_files or []:
+        shutil.copy(f, d)
     cmd = [os.path.abspath(exe)]
     if np > 1:
         cmd = ["mpirun", "-np", str(np)] + cmd

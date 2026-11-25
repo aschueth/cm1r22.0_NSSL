@@ -389,6 +389,19 @@
               trn_swirl,trn_wfrc,trn_lr,trn_lz,trn_xc,trn_yc,trn_zc
       namelist /param23/                                                      &
               timeavg_num,timeavg_len,gamma_cp,gamma_dr
+      ! one-way nesting (see nest.F and README.nest):
+      integer :: nest_write,nest_read,nest_nrelax,nest_sbc
+      ! nest only:  parent time at nest t=0 (set in nest_read_init)
+      double precision :: nest_toff = 0.0d0
+      real :: nest_wfrq,nest_wstart,nest_wx1,nest_wx2,nest_wy1,nest_wy2,      &
+              nest_x0,nest_y0,nest_t0,nest_taubdy,nest_znudge,nest_dznudge,   &
+              nest_tautop
+      namelist /nest_params/                                                  &
+              nest_write,nest_wfrq,nest_wstart,                               &
+              nest_wx1,nest_wx2,nest_wy1,nest_wy2,                            &
+              nest_read,nest_x0,nest_y0,nest_t0,                              &
+              nest_nrelax,nest_taubdy,nest_sbc,                               &
+              nest_znudge,nest_dznudge,nest_tautop
 
 !  End namelists:
 
