@@ -316,6 +316,28 @@
 723   continue
       rewind(20)
 
+      ! one-way nesting (optional group):
+      nest_write   = 0
+      nest_wfrq    = 10.0
+      nest_wstart  = 0.0
+      nest_wx1     = 0.0
+      nest_wx2     = 0.0
+      nest_wy1     = 0.0
+      nest_wy2     = 0.0
+      nest_read    = 0
+      nest_x0      = 0.0
+      nest_y0      = 0.0
+      nest_t0      = -1.0
+      nest_nrelax  = 10
+      nest_taubdy  = -1.0
+      nest_sbc     = 2
+      nest_znudge  = 0.0
+      nest_dznudge = 1000.0
+      nest_tautop  = 30.0
+      read(20,nml=nest_params,end=724)
+724   continue
+      rewind(20)
+
       close(unit=20)
 
 #ifdef MPI
@@ -610,6 +632,23 @@
       call MPI_BCAST(radopt   ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(dtrad  ,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(slant_sw,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(nest_write  ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(nest_wfrq   ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(nest_wstart ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(nest_wx1    ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(nest_wx2    ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(nest_wy1    ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(nest_wy2    ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(nest_read   ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(nest_x0     ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(nest_y0     ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(nest_t0     ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(nest_nrelax ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(nest_taubdy ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(nest_sbc    ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(nest_znudge ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(nest_dznudge,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(nest_tautop ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(ctrlat ,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(ctrlon ,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(year   ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
@@ -2465,6 +2504,45 @@
 #endif
         call stopcm1
       ENDIF
+      !-----
+      ! one-way nesting:
+      IF( nest_write.eq.1 )THEN
+        IF( nest_wfrq.le.0.0 .or. nest_wx2.le.nest_wx1 .or. nest_wy2.le.nest_wy1 .or. axisymm.ne.0 )THEN
+          if(myid.eq.0)then
+          print *
+          print *,'  nest_write=1 needs nest_wfrq > 0, nest_wx2 > nest_wx1, nest_wy2 > nest_wy1, axisymm = 0 '
+          print *,'  nest_wfrq,nest_wx1,nest_wx2,nest_wy1,nest_wy2 = ',nest_wfrq,nest_wx1,nest_wx2,nest_wy1,nest_wy2
+          print *
+          endif
+#ifdef MPI
+          call MPI_BARRIER (MPI_COMM_WORLD,ierr)
+#endif
+          call stopcm1
+        ENDIF
+      ENDIF
+      IF( nest_read.eq.1 )THEN
+        IF( wbc.ne.2 .or. ebc.ne.2 .or. sbc.ne.2 .or. nbc.ne.2 .or.                  &
+            axisymm.ne.0 .or. terrain_flag .or. nx.le.1 .or. ny.le.1 .or.            &
+            (psolver.ne.2 .and. psolver.ne.3 .and. psolver.ne.7) .or.                &
+            nudgeobc.ne.0 .or. hrdamp.ne.0 .or. roflux.ne.0 .or. apmasscon.ne.0 .or. &
+            nest_nrelax.lt.0 .or. nest_sbc.lt.1 .or. nest_sbc.gt.2 )THEN
+          if(myid.eq.0)then
+          print *
+          print *,'  nest_read=1 (one-way nest) requires: '
+          print *,'    wbc = ebc = sbc = nbc = 2  (got ',wbc,ebc,sbc,nbc,')'
+          print *,'    a 3d Cartesian grid without terrain (axisymm = 0, terrain_flag = .false.)'
+          print *,'    psolver = 2, 3, or 7  (got ',psolver,')'
+          print *,'    nudgeobc = 0, hrdamp = 0, roflux = 0  (got ',nudgeobc,hrdamp,roflux,')'
+          print *,'    apmasscon = 0  (the nest mass follows the parent; got ',apmasscon,')'
+          print *,'    nest_nrelax >= 0, nest_sbc = 1 or 2  (got ',nest_nrelax,nest_sbc,')'
+          print *
+          endif
+#ifdef MPI
+          call MPI_BARRIER (MPI_COMM_WORLD,ierr)
+#endif
+          call stopcm1
+        ENDIF
+      ENDIF
       IF( slant_sw.eq.1 .and. axisymm.ne.0 )THEN
         if(myid.eq.0)then
         print *
@@ -3203,6 +3281,22 @@
       if(dowr) write(outfile,*) 'radopt    =',radopt
       if(dowr) write(outfile,*) 'dtrad     =',dtrad
       if(dowr) write(outfile,*) 'slant_sw  =',slant_sw
+      if(dowr) write(outfile,*)
+      if(dowr) write(outfile,*) 'nest_write  =',nest_write
+      if(dowr) write(outfile,*) 'nest_wfrq   =',nest_wfrq
+      if(dowr) write(outfile,*) 'nest_wstart =',nest_wstart
+      if(dowr) write(outfile,*) 'nest_wx1,x2 =',nest_wx1,nest_wx2
+      if(dowr) write(outfile,*) 'nest_wy1,y2 =',nest_wy1,nest_wy2
+      if(dowr) write(outfile,*) 'nest_read   =',nest_read
+      if(dowr) write(outfile,*) 'nest_x0,y0  =',nest_x0,nest_y0
+      if(dowr) write(outfile,*) 'nest_t0     =',nest_t0
+      if(dowr) write(outfile,*) 'nest_nrelax =',nest_nrelax
+      if(dowr) write(outfile,*) 'nest_taubdy =',nest_taubdy
+      if(dowr) write(outfile,*) 'nest_sbc    =',nest_sbc
+      if(dowr) write(outfile,*) 'nest_znudge =',nest_znudge
+      if(dowr) write(outfile,*) 'nest_dznudge=',nest_dznudge
+      if(dowr) write(outfile,*) 'nest_tautop =',nest_tautop
+      if(dowr) write(outfile,*)
       if(dowr) write(outfile,*) 'ctrlat    =',ctrlat
       if(dowr) write(outfile,*) 'ctrlon    =',ctrlon
       if(dowr) write(outfile,*) 'year      =',year

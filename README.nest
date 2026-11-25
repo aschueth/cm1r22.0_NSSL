@@ -1,0 +1,162 @@
+Brief User's Guide to one-way nesting in CM1  (src/nest.F)
+
+-------------------------------------------------------------------------
+Overview:
+
+A "parent" CM1 run writes its state over a region to the file cm1nest.nc.
+A "nest" CM1 run, usually with a finer grid over a smaller domain, starts
+from that file and is driven by it at its lateral boundaries.  The nest
+does not feed back to the parent (one way).  Because the parent data are
+in a file, the nest is run after the parent, and it can be placed (and
+re-run, with different settings) wherever and whenever the parent shows
+something interesting.
+
+Namelist options are in the nest_params section (see README.namelist).
+
+-------------------------------------------------------------------------
+Steps:
+
+1) Parent run:  set
+
+     nest_write = 1,
+     nest_wfrq  = 30.0,           ! time between records (s)
+     nest_wstart = 2400.0,        ! first record (s)
+     nest_wx1 = -12000.0, nest_wx2 = 12000.0,   ! region to write (m)
+     nest_wy1 = -12000.0, nest_wy2 = 12000.0,
+
+   The file cm1nest.nc is written in the run directory.  The region gets
+   a margin of ngxy+2 parent grid points, which holds the nest's ghost
+   points.  On a restart, records up to the restart time are kept and
+   new records are appended.
+
+2) Nest run:  copy (or link) the parent's cm1nest.nc into the run
+   directory, and set
+
+     nest_read = 1,
+     nest_x0 = -8000.0,   nest_y0 = -8000.0,    ! SW corner, parent coords
+     nest_t0 = 2400.0,                          ! parent time at nest t=0
+     wbc = 2, ebc = 2, sbc = 2, nbc = 2,
+     apmasscon = 0,
+     iinit = 0,                                 ! (any perturbation is replaced)
+
+   plus the nest's own grid (nx, ny, nz, dx, dy, dz, stretching), time
+   step, and physics.  Use the same sounding (isnd), microphysics (ptype),
+   and umove/vmove as the parent.  The nest's domain, including its ghost
+   points, must be inside the parent region; the model stops with the
+   numbers if it is not.  The nest top must not be above the parent top.
+
+   The nest's model time starts at 0; the parent time is nest_t0 plus the
+   nest model time.  The subgrid-turbulence spin-up ramps (ramp_sgs, and
+   the two-part model's ramp) count from the parent's start, since the
+   parent is already spun up.  Other time-dependent options use the nest
+   model time:  for radiation, set the nest's start date/time to the
+   parent's start plus nest_t0; likewise for large-scale nudging times.
+
+-------------------------------------------------------------------------
+What the nest does:
+
+  Interpolation:  parent fields are interpolated to the nest grid
+  (trilinear in space, linear in time between records).  Perturbations
+  (theta', pi') are adjusted for any difference between the parent and
+  nest base states, so that totals match the parent.  Below the lowest
+  (or above the highest) parent level, the end value is used.
+
+  Initial conditions:  u, v, w, theta', pi', every moisture variable,
+  and TKE are the parent fields at nest_t0.  Moisture variables are
+  matched by name; any that are not in the parent data keep the nest's
+  own initial values and the usual open-boundary treatment.  Also the
+  terms CM1 carries from one time step to the next:  ppx (pressure term)
+  and, with eqtset=2, the microphysics tendencies qpten, qtten, qvten,
+  qcten.  So a nest on the parent's own grid starts exactly where the
+  parent is (the state matches the parent's restart file; only the
+  diagnosed density/pressure differ by round-off).
+
+  Lateral boundaries:
+    - The normal velocity on the boundary faces is set from the parent
+      on every acoustic step.
+    - All ghost points (u, v, w, theta', pi', moisture, TKE) are set
+      from the parent, and advection uses them (there is no zero-gradient
+      inflow condition).  So hydrometeors are carried into the nest by
+      the nest's own advection scheme, using parent values upstream, and
+      every moment (mass, number, reflectivity, volume) is set, so the
+      nest's microphysics sees the parent's size distributions.
+    - Relaxation zone of nest_nrelax grid points:  u, v, w, theta, and
+      moisture are relaxed toward the parent with time scale nest_taubdy
+      at the boundary (default 10*dt), weakening linearly to zero across
+      the zone.  The relaxation is a tendency held fixed during the RK
+      steps, computed from the state at the start of the time step, so
+      it is zero when the nest matches the parent.
+    - nest_sbc = 2 (default):  where the flow leaves the nest, scalars
+      (theta, moisture, TKE) are neither set nor relaxed, so the nest's
+      own cold pool, precipitation, etc. leave freely.  (With nest_sbc=1
+      they are relaxed toward the parent everywhere; in the test, a 200 m
+      nest's outflowing cold pool was then ~4 K too warm across the
+      relaxation zone, where the coarser parent's cold pool was weaker.)
+      Velocities are always set and relaxed.
+
+  Nudging aloft (optional):  above nest_znudge (ramped in over
+  nest_dznudge), every point is relaxed toward the parent with time scale
+  nest_tautop.  This lets a nest use coarse vertical levels aloft (where
+  it only needs to carry the parent's flow) without a top boundary
+  through the storm.  Precipitation falls out of the nudged layer with
+  the parent's mass and number, so with the right fall speeds; use a
+  short time scale (eg 10-30 s), since hail crosses a 500 m layer in
+  ~15 s.
+
+  The boundary values depend only on position and time, so results are
+  identical for any number of MPI processes, and restarts of the nest
+  are bit-for-bit.
+
+-------------------------------------------------------------------------
+Accuracy (tests/test_nest.py, 1 km supercell parent, 2400-3600 s):
+
+  A nest on the parent's grid (16 x 16 km, nest_sbc=1) stays close to
+  the parent:  with records every 30 s, differences are ~0.3-0.7 m/s
+  (u, w; updrafts ~50 m/s) and ~0.3-0.5 K, and do not grow with time.
+  (With nest_sbc=2, outflowing scalars in the outermost 1-2 rows are not
+  held to the parent; in this test theta there differs by up to ~4 K at
+  the tropopause, in the anvil outflow, where theta increases ~30 K/km.)  With records every
+  parent time step (6 s), differences inside the nest are ~0.01-0.05 m/s;
+  the outermost row stays at ~0.2-0.6 m/s, since the parent's values
+  within a time step (RK stages) are interpolated in time.  So write
+  records often (a few parent time steps) when the boundaries cut through
+  active convection.
+
+  Nest size (mature supercell, 128 km x 1 km parent, 200 m nests with
+  nest_sbc=2, 6000-9000 s, compared inside a common 24 km box with a
+  72 km nest as the reference):  a 48 km nest matched the 72 km nest
+  almost exactly for the first ~25 min (anvil-level wind within ~1 m/s),
+  but a 24 km nest, whose edges cut through the anvil outflow, departed
+  within ~10-20 min (anvil-level wind ~8 m/s, theta ~2 K, and the mean
+  pressure at mid levels ~30-50 Pa lower).  Make the nest wide enough to
+  hold the storm's upper-level outflow, roughly twice the anvil width,
+  not just the updraft.  (After ~30-40 min, runs that differ only in nest
+  size diverge chaotically, so compare statistics, not point values.)
+
+-------------------------------------------------------------------------
+Limitations:
+
+  - No terrain; Cartesian 3d grid only (axisymm = 0); psolver = 2, 3, 7.
+  - apmasscon must be 0 in the nest (its mass follows the parent).
+  - hrdamp, nudgeobc, roflux must be 0 in the nest.
+  - Passive tracers (iptra) and PBL-scheme TKE (MYNN qke) use the usual
+    open-boundary treatment.
+  - The parent region is collected on processor 0 for writing (fine for
+    regions of a few hundred points on a side).
+  - The nest's time step may not exceed twice nest_wfrq.
+
+-------------------------------------------------------------------------
+File format (cm1nest.nc):
+
+  dimensions:  time (unlimited), nxs, nxu=nxs+1, nys, nyv=nys+1, nzs, nzw=nzs+1
+  time(time)              parent model time (s)
+  xh, xf, yh, yf, zh, zf  parent coordinates (m)
+  th0(nzs), pi0(nzs)      parent base state
+  u(time,nzs,nys,nxu)     grid-relative u        (netCDF order)
+  v(time,nzs,nyv,nxs)     grid-relative v
+  w(time,nzw,nys,nxs)
+  th, pi                  theta' and pi' (perturbations from th0, pi0)
+  q_<name>                every moisture variable (eg q_qv, q_qr, q_ncr)
+  tke(time,nzw,nys,nxs)   subgrid TKE (if used)
+  global attributes:  umove, vmove, ztop, ptype, nx_parent, ny_parent,
+                      i1_parent, j1_parent (first global index of region)

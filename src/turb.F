@@ -58,7 +58,7 @@
                    dowriteout,doazimwrite,dostat)
       ! end_sfc_and_turb
 
-      use input, only : ib,ie,jb,je,kb,ke,ni,nj,nk,nkp1,imoist,                          &
+      use input, only : ib,ie,jb,je,kb,ke,ni,nj,nk,nkp1,imoist,nest_toff,                &
                         ibm,iem,jbm,jem,kbm,kem,nqv,nqc,nqi,nql1,nql2,nqs1,nqs2,         &
                         nncc,nnci,iice,ptype,numq,nrain,                                 &
                         ibnba,ienba,jbnba,jenba,kbnba,kenba,                             &
@@ -282,7 +282,8 @@
 
       if( ramp_sgs.ge.1 )then
         ! ramp up sgs turbulence near beginning of simulation:
-        turbfac = (rtime-0.0)/ramp_time
+        ! (a nest continues a spun-up parent:  count from the parent's start)
+        turbfac = (rtime+sngl(nest_toff)-0.0)/ramp_time
         turbfac = max(0.0,turbfac)
         turbfac = min(1.0,turbfac)
         if(myid.eq.0.and.turbfac.lt.0.999) print *,'  turbfac = ',turbfac
@@ -306,7 +307,7 @@
 
       if( dot2p )then
         ! ramp up 2-part turbulence model near beginning of simulation:
-        t2pfac = (rtime-1800.0)/(1800.0)
+        t2pfac = (rtime+sngl(nest_toff)-1800.0)/(1800.0)
         t2pfac = max(0.0,t2pfac)
         t2pfac = min(1.0,t2pfac)
         if(myid.eq.0.and.t2pfac.lt.0.999) print *,'  t2pfac = ',t2pfac

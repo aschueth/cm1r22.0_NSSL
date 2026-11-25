@@ -46,6 +46,7 @@
       use parcel_module, only : setup_parcel_vars,parcel_interp,parcel_write
       use init_physics_module, only : init_physics
       use init_surface_module, only : init_surface
+      use nest_module, only : nest_write_step,nest_read_init,nest_ic,nest_ic2,nest_need,nest_fill_all
       use ib_module, only : ibib,ieib,jbib,jeib,kbib,keib,kmaxib, &
                             ib_flx_init,init_immersed_boundaries
       use eddy_recycle, only : irecywe,irecysn,jrecywe,jrecysn,krecy,nrecy,do_recycle
@@ -2977,6 +2978,12 @@
 #endif
       time_getset = mytime()
 
+      ! one-way nest:  read the parent data, and (new runs) initial conditions
+      if( nest_read.eq.1 )then
+        call nest_read_init(dt,xh,xf,yh,yf,xfref,yfref,zh,zf,th0,pi0,qname)
+        if( .not. restarted ) call nest_ic(ua,va,wa,tha,ppi,qa,tkea)
+      endif
+
       call       getset(restarted,mass1,cloudvar,dt,   &
                         xh,rxh,arh1,arh2,uh,ruh,xf,rxf,arf1,arf2,uf,ruf,yh,vh,rvh,yf,vf,rvf, &
                         zs,gz,rgz,gzu,rgzu,gzv,rgzv,dzdx,dzdy,gx,gxu,gy,gyv,    &
@@ -3005,6 +3012,13 @@
                         tkw1,tkw2,tke1,tke2,tks1,tks2,tkn1,tkn2,                &
                         kw1,kw2,ke1,ke2,ks1,ks2,kn1,kn2,                        &
                         n3w1,n3w2,n3e1,n3e2,s3w1,s3w2,s3e1,s3e2)    ! end_getset
+
+      ! one-way nest:  ghost points from the parent
+      if( nest_read.eq.1 )then
+        if( .not. restarted ) call nest_ic2(ppx,qpten,qtten,qvten,qcten)
+        call nest_need(mtime,mtime)
+        call nest_fill_all(mtime,ua,va,wa,tha,ppi,qa,tkea,u3d,v3d,w3d,th3d,pp3d,q3d,tke3d)
+      endif
 
 #ifdef MPI
           call MPI_BARRIER (MPI_COMM_WORLD,ierr)
@@ -3623,6 +3637,9 @@
         if(timestats.ge.1) time_misc=time_misc+mytime()
 
 
+        ! one-way nest:  parent records for this time step
+        if( nest_read.eq.1 ) call nest_need(mtime,mtime+dbldt)
+
         ! solve1: pre-RK terms
         ! (tendencies held fixed during Runge-Kutta integration and acoustic sub-stepping)
         call     solve1(nstep,num_soil_layers,                       &
@@ -3795,6 +3812,9 @@
                    dotbud,doqbud,doubud,dovbud,dowbud,donudge,       &
                    doazimwrite,dorestart)
         ! end_solve3
+
+        ! one-way nest:  ghost points of the new state
+        if( nest_read.eq.1 ) call nest_fill_all(mtime+dbldt,ua,va,wa,tha,ppi,qa,tkea,u3d,v3d,w3d,th3d,pp3d,q3d,tke3d)
 
 
         !--------------------------------
@@ -4608,6 +4628,10 @@
       !cccccccccccccccccccccccccccccccccccccccccccccccccccccccc!
       !cccccccccccccccccccccccccccccccccccccccccccccccccccccccc!
 
+
+      ! one-way nest (parent):  write the nest region
+      if( nest_write.eq.1 ) call nest_write_step(mtime,restarted,xhref,xfref,yhref,yfref,zh,zf,th0,pi0,qname, &
+                                                 ua,va,wa,tha,ppi,qa,tkea,ppx,qpten,qtten,qvten,qcten)
 
       if( dorestart )then
         if(rstfrq.gt.0.0)then

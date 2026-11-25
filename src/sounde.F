@@ -28,7 +28,7 @@
                         axisymm,convinit,irbc,roflux,wnudge,convtime,t2_wnudge,           &
                         rdx,rdy,rdz,kdiv,zdeep,lamx,lamy,xcent,ycent,aconv,         &
                         psolver,csound,                                                   &
-                        smeps,terrain_flag,zt,rzt,do_ib,timestats,time_sound,mytime
+                        smeps,terrain_flag,zt,rzt,do_ib,timestats,time_sound,mytime,nest_read
       use constants, only : cp,nrkmax
       use misclibs,  only : convinitu,convinitv,get_wnudge
       use bc_module, only : bcp,bcwsfc,radbcew,radbcns,restrict_openbc_sn,restrict_openbc_we, &
@@ -36,6 +36,7 @@
 #ifdef MPI
       use comm_module, only : comm_1p_start,comm_1p_end1,comm_1p_end2
 #endif
+      use nest_module, only : nest_bnd_uv
       use ib_module, only : ibib,ieib,jbib,jeib,kbib,keib,zero_out_uv,zero_out_w
 
       implicit none
@@ -254,6 +255,12 @@
 
 !-----
 
+      nestbc:  &
+      IF( nest_read.eq.1 )THEN
+        ! one-way nest:  normal velocity on the boundary faces from the parent
+        call nest_bnd_uv(mtime+dble(n)*dble(dts),u3d,v3d)
+      ELSE
+
         if(irbc.eq.2)then
  
           if(ibw.eq.1 .or. ibe.eq.1) call radbcew(radbcw,radbce,u3d)
@@ -296,6 +303,8 @@
           call restrict_openbc_sn(ruh,rmh,rho0,v3d)
         ENDIF
       ENDIF
+
+      ENDIF  nestbc
 
 !-----------------------------------------------------------------------
 !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
