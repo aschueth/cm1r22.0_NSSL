@@ -17,6 +17,12 @@ if [ "$RRTMGP_ROOT" != none ]; then
   RDEF="-DRRTMGP"; RINC="-I$RRTMGP_ROOT/include"
   RLIB="-L$RRTMGP_ROOT/lib64 -lrrtmgp_io -lrrtmgp -lrte"
 fi
+# HRRR GRIB2 input (ext_type='hrrr') needs ecCodes; used when the env has it
+# (EXTGRIB=none builds without it)
+GDEF=""; GLIB=""
+if [ "${EXTGRIB:-auto}" != none ] && [ -f "$NC/lib/libeccodes_f90.so" ]; then
+  GDEF="-DEXTGRIB"; GLIB="-leccodes_f90 -leccodes"
+fi
 bdir=$here/build_$mode
 mkdir -p "$bdir/src" "$bdir/run"
 rsync -a --delete --exclude '*.o' --exclude '*.mod' --exclude '*.f90' "$src/" "$bdir/src/"
@@ -24,7 +30,7 @@ cd "$bdir/src"
 OPTS="-ffree-form -ffree-line-length-none -O2 -finline-functions --param=max-vartrack-size=0 -fallow-argument-mismatch"
 common=(OPTS="$OPTS" CPP="cpp -C -P -traditional -Wno-invalid-pp-token -ffreestanding"
         OUTPUTINC="-I$NC/include $RINC" OUTPUTLIB="-L$NC/lib -Wl,-rpath,$NC/lib"
-        OUTPUTOPT="-DNETCDF -DNCFPLUS" LINKOPTS="$RLIB -lnetcdff -lnetcdf")
+        OUTPUTOPT="-DNETCDF -DNCFPLUS $GDEF" LINKOPTS="$RLIB $GLIB -lnetcdff -lnetcdf")
 if [ "$mode" = mpi ]; then
   make -j8 FC=mpif90 DM="-DMPI $RDEF" "${common[@]}"
 else

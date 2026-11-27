@@ -47,6 +47,7 @@
       use init_physics_module, only : init_physics
       use init_surface_module, only : init_surface
       use nest_module, only : nest_write_step,nest_read_init,nest_ic,nest_ic2,nest_need,nest_fill_all
+      use ext_module, only : ext_init,ext_write
       use ib_module, only : ibib,ieib,jbib,jeib,kbib,keib,kmaxib, &
                             ib_flx_init,init_immersed_boundaries
       use eddy_recycle, only : irecywe,irecysn,jrecywe,jrecysn,krecy,nrecy,do_recycle
@@ -1629,6 +1630,9 @@
 #endif
       time_base=mytime()
 
+      ! external-model data:  first time, date, base-state sounding
+      if( ext_read.eq.1 ) call ext_init(zh,zf)
+
       call       base(zh,mh,rmh,c1,c2,zf,mf,rho0s,pi0s,prs0s,rth0s,         &
                       wprof,ufrc,vfrc,thfrc,qvfrc,ug,vg,dvdr,               &
                       uavg,vavg,thavg,pavg,qavg,ulspg,vlspg,                &
@@ -2977,6 +2981,9 @@
       call MPI_BARRIER (MPI_COMM_WORLD,ierr)
 #endif
       time_getset = mytime()
+
+      ! external-model data:  write cm1ext.nc (read below as the nest file)
+      if( ext_read.eq.1 ) call ext_write(th0,pi0,qname)
 
       ! one-way nest:  read the parent data, and (new runs) initial conditions
       if( nest_read.eq.1 )then

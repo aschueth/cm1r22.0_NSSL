@@ -1,0 +1,149 @@
+Brief User's Guide to initial and boundary conditions from HRRR or WRF
+(src/extdata.F)
+
+-------------------------------------------------------------------------
+Overview:
+
+With ext_read = 1, CM1 starts from, and is driven at its lateral
+boundaries by, the output of an external model:  HRRR (native-level GRIB2
+files) or WRF (wrfout netCDF files).  The external data are processed at
+start-up into the file cm1ext.nc, which has the format of the one-way
+nest's cm1nest.nc (README.nest), and the run is then a one-way nest of the
+external model:  initial conditions, ghost points, boundary faces, and the
+relaxation zone come from it, linear in time between the external times.
+Everything inside evolves freely.
+
+Typical use is a chain:  HRRR (3 km) drives a CM1 domain at ~1 km a few
+hundred km wide, which writes cm1nest.nc (nest_write = 1) for finer CM1
+nests (README.nest).  The external data are usually hourly, so keep the
+boundaries of the CM1 domain they drive well away from active storms.
+
+-------------------------------------------------------------------------
+Steps:
+
+1) Get the data into the run directory.  For HRRR, tools/hrrr_download.py
+   fetches only the needed fields from the NOAA archive on AWS (~500 MB
+   per hour instead of ~700), eg:
+
+     python3 tools/hrrr_download.py --date 20240524 --cycle 18 --fhours 28-33 --outdir .
+
+   It writes hrrr.YYYYMMDD.tHHz.fFF.grib2, one file per hour (the first
+   also holds the soil fields from the wrfprs file).  Use one forecast
+   cycle, so the hours are consistent.
+
+   For WRF, any wrfout files (Lambert conformal grid, MAP_PROJ=1); a file
+   may hold several times.
+
+2) Namelist:
+
+     &param2 ...  wbc = 2, ebc = 2, sbc = 2, nbc = 2,  apmasscon = 0,
+                  isnd = 7,  iinit = 0,  icor = 1,  lspgrad = 0,
+     &param11 ... ctrlat = 35.5,  ctrlon = -97.5,     ! domain centre
+     &nest_params ...  nest_nrelax, nest_taubdy, nest_sbc, (nudging)
+     &ext_params
+       ext_read  = 1,
+       ext_type  = 'hrrr',                ! or 'wrf'
+       ext_files = 'hrrr.20240524.t18z.f28.grib2',
+                   'hrrr.20240524.t18z.f29.grib2',  ...
+       ext_zflat = 5000.0,
+       ext_mavail = 2,                    ! mavail from the external fluxes
+     /
+
+   The run starts at the first file's time (year ... second are set from
+   it, for radiation) and should end by the last.  With icor = 1, fcor is
+   set to 2*Omega*sin(ctrlat).  lspgrad must be 0:  the large-scale
+   pressure gradient is in the external pressure field (held by the
+   boundaries), so Coriolis acts on the full wind in these runs only;
+   other runs are unchanged.
+
+   HRRR GRIB2 input needs CM1 built with ecCodes (-DEXTGRIB, and
+   -leccodes_f90 -leccodes); build.sh does this when the conda
+   environment has ecCodes.  WRF input needs only netCDF.
+
+-------------------------------------------------------------------------
+What it does:
+
+  Grid:  the CM1 domain is centred at (ctrlat,ctrlon), with x and y along
+  the external model's grid (Lambert conformal), so the external
+  grid-relative winds are CM1's u and v.  (Map factors are ignored:
+  < 1% over a few hundred km.)  A window of external grid points covering
+  the CM1 domain and its ghost points is used.
+
+  Vertical:  each external column is interpolated (linearly in height;
+  pressure as ln p) to CM1's levels, with the terrain flattened:  CM1
+  height z above the ground is taken from the external column at height
+  above sea level
+
+      Z(z) = z + zbar + (h - zbar)*max(0, 1 - z/ext_zflat)
+
+  (h terrain height, zbar its mean over the CM1 domain).  So the boundary
+  layer follows the ground, and above ext_zflat the fields are at fixed
+  height (where horizontal pressure gradients are right).  Pressure above
+  ext_zflat is the external model's; below, it is integrated
+  hydrostatically down from ext_zflat with the flattened temperatures.
+  Vertical velocity is relative to the surfaces Z = const,
+  w - (u dZ/dx + v dZ/dy), so it is zero at the (flat) ground.
+  Slope-driven flows (eg upslope flow, part of the low-level jet) are not
+  represented; the method is meant for gentle terrain.
+
+  Base state:  the domain mean of the first time, written to
+  input_sounding_ext and read as with isnd = 7.  Perturbations are
+  relative to it.
+
+  Moisture:  CM1's moisture variables are matched by name:
+     HRRR (Thompson):  qv (from specific humidity), qc, qr, qi, qs, qg,
+                       nci (ice number), ncr (rain number), ncc (cloud
+                       droplet number)
+     WRF:              QVAPOR, QCLOUD, QRAIN, QICE, QSNOW, QGRAUP, QNICE,
+                       QNRAIN, QNCLOUD, QNSNOW, QNGRAUPEL (when present)
+  If CM1's scheme predicts snow or graupel number (ncs, ncg; eg Morrison,
+  ptype = 5) and the data do not have it (HRRR), it is computed from
+  Thompson's assumed size distributions:  snow from the Field et al.
+  (2005) moment relations Thompson uses (from qs and temperature), and
+  graupel from Thompson's intercept-mass relation, N = N0/lambda.  Mass
+  and number are then those of the source, but the size distributions
+  differ (eg Morrison graupel density 400 vs Thompson 500 kg/m3).
+  Variables CM1 needs that the data lack keep CM1's own initial values
+  and the usual open-boundary treatment (the log lists them).
+
+  Surface (sfcmodel >= 1), from the first time:  skin temperature
+  (tsk), land/water (xland), land use (lu_index:  IGBP categories, as in
+  HRRR, are mapped to USGS, as in LANDUSE.TBL; water = 16), deep soil
+  temperature (tmn, at the bottom of the slab model), soil temperature
+  profile (tslb, from the external soil levels), moisture availability
+  (mavail, below), and roughness (znt) on land points.
+
+  Moisture availability:  with ext_mavail = 2 (default) it is set from the
+  external model's own surface fluxes at the first time,
+
+      mavail = (cp/Lv) (LH/SH) (thsk - th2) / (qsat(tsk,psfc) - q2),
+
+  which is what CM1's surface layer needs to give the external model's
+  Bowen ratio (same exchange coefficient for heat and moisture assumed).
+  It is used on land where the surface is clearly heating the air
+  (SH > 25 W/m2, thsk - th2 > 0.5 K, LH > 0);  elsewhere (night, under
+  cloud or rain) the external field is kept, as with ext_mavail = 1:
+  HRRR MSTAV;  WRF MAVAIL, or from the top-layer SMOIS with a generic
+  wilting point 0.10 and reference 0.30.  HRRR's MSTAV is much wetter
+  than its own fluxes imply for CM1's surface layer (eg 0.24 vs 0.06 on
+  a spring day in Oklahoma), which gives CM1 a too cool and moist boundary
+  layer, so start runs in the daytime if possible.  The slab soil model then evolves soil temperature; soil
+  moisture (mavail) is held fixed, which is fine for runs of a few hours.
+
+  Restarts:  cm1ext.nc is rebuilt from the external files on a restart
+  (identically); the surface fields come from the restart file.
+
+-------------------------------------------------------------------------
+Limitations:
+
+  - Flat ground only (the terrain is flattened, above); the limitations
+    of a one-way nest apply (README.nest).
+  - Lambert conformal external grids only (HRRR, most CONUS WRF runs).
+  - External TKE (eg MYNN) is not used.
+  - Processor 0 reads the external files and writes cm1ext.nc.
+  - Soil moisture is held fixed (no land-surface model).
+
+-------------------------------------------------------------------------
+File:  cm1ext.nc has the format of cm1nest.nc (README.nest), plus the
+external terrain height (terrain) and global attributes source, ctrlat,
+ctrlon, zbar, and ext_zflat.

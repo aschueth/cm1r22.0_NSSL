@@ -2276,6 +2276,49 @@
 
 -------------------------------------------------------------------------
 
+  ext_params section:  initial and boundary conditions from HRRR or WRF
+                       output  (see README.extdata)
+
+  ext_read     -  Drive the run with external-model data?
+                  0 = no (default)
+                  1 = yes:  the run is a one-way nest of the external
+                      model (needs wbc=ebc=sbc=nbc=2, apmasscon=0,
+                      isnd=7, iinit=0, lspgrad=0, nest_read=0; the
+                      nest_params relaxation settings apply)
+
+  ext_type     -  'hrrr' = HRRR native-level GRIB2 files (wrfnat; one
+                           time per file; needs CM1 built with ecCodes,
+                           -DEXTGRIB; see tools/hrrr_download.py)
+                  'wrf'  = WRF wrfout netCDF files (any number of times
+                           per file; Lambert conformal grids)
+
+  ext_files    -  The files, in time order, in the run directory, eg
+                    ext_files = 'hrrr.20240524.t18z.f28.grib2',
+                                'hrrr.20240524.t18z.f29.grib2',
+                  (up to 100).  The model starts at the first time.
+
+  ext_zflat    -  Height (m above ground) over which the terrain is
+                  flattened (default 5000).  Below it, profiles follow
+                  the ground; above it, they are at fixed height.
+
+  ext_mavail   -  Surface moisture availability (mavail, held fixed in
+                  the run) on land:
+                  1 = the external model's:  HRRR MSTAV; WRF MAVAIL (or
+                      from the top-layer SMOIS)
+                  2 = (default) from the external model's own surface
+                      fluxes at the first time, so CM1 starts with its
+                      split of sensible and latent heat (Bowen ratio):
+                        mavail = (cp/Lv) (LH/SH) (thsk-th2)/(qsat(tsk)-q2)
+                      (HRRR SHTFL LHTFL, 2 m TMP SPFH, surface PRES;
+                      WRF HFX LH T2 Q2 PSFC).  Where the fluxes are weak
+                      (night, cloudy) it falls back to 1.
+
+  The domain is centred at (ctrlat, ctrlon), with x and y along the
+  external grid.  The model date and time are set to the first external
+  time, and (with icor=1) fcor = 2*Omega*sin(ctrlat).
+
+-------------------------------------------------------------------------
+
 Questions, comments, suggestions?  Submit a post in the CM1 section of 
 https://forum.mmm.ucar.edu/
 
