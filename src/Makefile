@@ -143,6 +143,7 @@ SRC   = constants.F \
 	singleton.F \
 	rad_rrtmgp.F \
 	nest.F \
+	extdata.F \
 	radiation_driver.F \
 	solve1.F \
 	solve2.F \
@@ -231,7 +232,7 @@ anelp.o: constants.o input.o misclibs.o bc.o poiss.o comm.o
 azimavg.o: input.o constants.o cm1libs.o writeout_nc.o comm.o bc.o
 base.o: constants.o input.o bc.o comm.o goddard.o cm1libs.o getcape.o
 bc.o: constants.o input.o
-cm1.o: constants.o input.o param.o base.o init3d.o misclibs.o solve1.o solve2.o solve3.o pdcomp.o diff2.o turb.o statpack.o writeout.o restart_write.o restart_read.o radiation_driver.o radtrns3d.o domaindiag.o azimavg.o hifrq.o parcel.o init_physics.o init_surface.o mp_driver.o ib_module.o eddy_recycle.o lsnudge.o nest.o
+cm1.o: constants.o input.o param.o base.o init3d.o misclibs.o solve1.o solve2.o solve3.o pdcomp.o diff2.o turb.o statpack.o writeout.o restart_write.o restart_read.o radiation_driver.o radtrns3d.o domaindiag.o azimavg.o hifrq.o parcel.o init_physics.o init_surface.o mp_driver.o ib_module.o eddy_recycle.o lsnudge.o nest.o extdata.o
 cm1libs.o: input.o constants.o
 comm.o: input.o bc.o
 diff2.o: input.o
@@ -242,7 +243,7 @@ hifrq.o: input.o constants.o cm1libs.o adv.o bc.o ib_module.o writeout_nc.o comm
 ib_module.o: input.o constants.o bc.o comm.o
 init3d.o:  constants.o input.o misclibs.o cm1libs.o bc.o comm.o module_mp_nssl_2mom.o poiss.o parcel.o ib_module.o turb.o eddy_recycle.o adv.o
 init_physics.o: constants.o input.o sfclay.o slab.o radtrns3d.o irrad3d.o goddard.o module_ra_rrtmg_lw.o module_ra_rrtmg_sw.o module_sf_mynn.o module_sf_myjsfc.o sf_sfclayrev.o cu_ntiedtke.o rad_rrtmgp.o
-init_surface.o: constants.o input.o oml.o 
+init_surface.o: constants.o input.o oml.o extdata.o
 init_terrain.o: constants.o input.o bc.o comm.o adv_routines.o
 interp_routines.o: input.o
 irrad3d.o: radlib3d.o
@@ -274,6 +275,7 @@ pdcomp.o: constants.o input.o poiss.o ib_module.o
 poiss.o: input.o singleton.o
 rad_rrtmgp.o: input.o constants.o module_ra_rrtmg_lw.o
 nest.o: constants.o input.o
+extdata.o: constants.o input.o
 radiation_driver.o: constants.o input.o bc.o radtrns3d.o module_ra_etc.o module_ra_rrtmg_lw.o module_ra_rrtmg_sw.o rad_rrtmgp.o
 radtrns3d.o: irrad3d.o sorad3d.o radlib3d.o
 restart_nc.o: 

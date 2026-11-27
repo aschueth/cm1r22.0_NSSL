@@ -338,6 +338,16 @@
 724   continue
       rewind(20)
 
+      ! external-model initial/boundary conditions (optional group):
+      ext_read   = 0
+      ext_type   = 'hrrr'
+      ext_files  = ' '
+      ext_zflat  = 5000.0
+      ext_mavail = 2
+      read(20,nml=ext_params,end=725)
+725   continue
+      rewind(20)
+
       close(unit=20)
 
 #ifdef MPI
@@ -649,6 +659,11 @@
       call MPI_BCAST(nest_znudge ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(nest_dznudge,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(nest_tautop ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(ext_read    ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(ext_type    ,len(ext_type),MPI_CHARACTER,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(ext_files   ,len(ext_files)*size(ext_files),MPI_CHARACTER,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(ext_zflat   ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(ext_mavail  ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(ctrlat ,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(ctrlon ,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(year   ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
@@ -2520,6 +2535,27 @@
           call stopcm1
         ENDIF
       ENDIF
+      IF( ext_read.eq.1 )THEN
+        ! driven by external-model data as a one-way nest (extdata.F)
+        IF( nest_read.eq.1 .or. lspgrad.ne.0 .or. isnd.ne.7 .or. iinit.ne.0 .or. ext_zflat.le.0.0 .or.  &
+            ext_mavail.lt.1 .or. ext_mavail.gt.2 )THEN
+          if(myid.eq.0)then
+          print *
+          print *,'  ext_read=1 (external-model initial/boundary conditions) requires: '
+          print *,'    nest_read = 0  (cm1ext.nc is read as the nest file; got ',nest_read,')'
+          print *,'    lspgrad = 0  (the large-scale pressure gradient is in the external data; got ',lspgrad,')'
+          print *,'    isnd = 7  (the base state is read from input_sounding_ext; got ',isnd,')'
+          print *,'    iinit = 0  (got ',iinit,'),  ext_zflat > 0  (got ',ext_zflat,')'
+          print *,'    ext_mavail = 1 or 2  (got ',ext_mavail,')'
+          print *
+          endif
+#ifdef MPI
+          call MPI_BARRIER (MPI_COMM_WORLD,ierr)
+#endif
+          call stopcm1
+        ENDIF
+        nest_read = 1
+      ENDIF
       IF( nest_read.eq.1 )THEN
         IF( wbc.ne.2 .or. ebc.ne.2 .or. sbc.ne.2 .or. nbc.ne.2 .or.                  &
             axisymm.ne.0 .or. terrain_flag .or. nx.le.1 .or. ny.le.1 .or.            &
@@ -3296,6 +3332,10 @@
       if(dowr) write(outfile,*) 'nest_znudge =',nest_znudge
       if(dowr) write(outfile,*) 'nest_dznudge=',nest_dznudge
       if(dowr) write(outfile,*) 'nest_tautop =',nest_tautop
+      if(dowr) write(outfile,*) 'ext_read    =',ext_read
+      if(dowr) write(outfile,*) 'ext_type    =',trim(ext_type)
+      if(dowr) write(outfile,*) 'ext_zflat   =',ext_zflat
+      if(dowr) write(outfile,*) 'ext_mavail  =',ext_mavail
       if(dowr) write(outfile,*)
       if(dowr) write(outfile,*) 'ctrlat    =',ctrlat
       if(dowr) write(outfile,*) 'ctrlon    =',ctrlon

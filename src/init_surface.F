@@ -12,6 +12,7 @@
       use input
       use constants
       use module_sf_oml
+      use ext_module, only : ext_sfc_land,ext_sfc_soil
 
       implicit none
 
@@ -144,6 +145,10 @@
 
       ENDIF     ! endif for initsfc options
 
+      ! external-model data (ext_read = 1):  skin temperature, land/water,
+      ! land use, and deep soil temperature (at the bottom of the slab)
+      if( ext_read.eq.1 ) call ext_sfc_land(xh,yh,tsk,tmn,xland,lu_index,0.01*(2.0**num_soil_layers-1.0))
+
 
 !     END of user settings
 !-----------------------------------------------------------------------
@@ -240,6 +245,9 @@
         ! initialize MM5/WRF landuse categories:
         call getlanduse(season,myid,ib,ie,jb,je,ibl,iel,jbl,jel,   &
                         lu_index,xland,emiss,thc,albd,znt,mavail)
+        ! external-model data (ext_read = 1):  soil temperature profile,
+        ! moisture availability, and roughness (land points)
+        if( ext_read.eq.1 ) call ext_sfc_soil(xh,yh,num_soil_layers,slab_zs,tslb,xland,mavail,znt)
       endif
 
 !-----------------------------------------------------------------------

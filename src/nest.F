@@ -53,6 +53,8 @@
   integer, parameter, public :: nv_w = 1, nv_tke = 2, nv_th = 3, nv_pi = 4, nv_q = 10
 
   character(len=*), parameter :: nestfile = 'cm1nest.nc'
+  ! file read by a nest:  cm1nest.nc, or cm1ext.nc with ext_read = 1 (extdata.F)
+  character(len=16) :: nestrfile = 'cm1nest.nc'
   integer, parameter :: nslot = 3
   double precision, parameter :: teps = 1.0d-6
 
@@ -516,6 +518,7 @@
 #endif
 
       if( nest_read.ne.1 ) return
+      if( ext_read.eq.1 ) nestrfile = 'cm1ext.nc'
 
 #ifndef NETCDF
       if(myid.eq.0) print *,'  nest_read=1 requires netCDF (-DNETCDF) '
@@ -536,14 +539,14 @@
       diahas = .false.
 
       IF( myid.eq.0 )THEN
-        inquire(file=nestfile,exist=ok)
+        inquire(file=trim(nestrfile),exist=ok)
         if( .not. ok )then
           print *
-          print *,'  nest_read=1:  cannot find ',nestfile,' (written by the parent run with nest_write=1)'
+          print *,'  nest_read=1:  cannot find ',trim(nestrfile),' (written by the parent run with nest_write=1)'
           print *
           call stopcm1
         endif
-        call ncchk( nf90_open(nestfile,nf90_nowrite,ncid) )
+        call ncchk( nf90_open(trim(nestrfile),nf90_nowrite,ncid) )
         call getdim(ncid,'nxs',pnx)
         call getdim(ncid,'nys',pny)
         call getdim(ncid,'nzs',pnz)
@@ -612,7 +615,7 @@
       ! checks
 
       if( pnrec.lt.1 )then
-        if(myid.eq.0) print *,'  nest_read:  ',nestfile,' has no records '
+        if(myid.eq.0) print *,'  nest_read:  ',trim(nestrfile),' has no records '
         call stopcm1
       endif
       if( abs(pum-umove).gt.1.0e-4 .or. abs(pvm-vmove).gt.1.0e-4 )then
@@ -775,7 +778,7 @@
 
       if( myid.eq.0 )then
         print *
-        print *,'  nest_read:  ',nestfile,':  ',pnrec,' records, parent t = ',ptime(1),' to ',ptime(pnrec)
+        print *,'  nest_read:  ',trim(nestrfile),':  ',pnrec,' records, parent t = ',ptime(1),' to ',ptime(pnrec)
         print *,'    parent data  x = ',pxh(1),pxh(pnx),'  y = ',pyh(1),pyh(pny),'  nz = ',pnz
         print *,'    nest corner (parent coords) = ',nest_x0,nest_y0,'   parent time at nest t=0:  ',t0
         print *,'    relaxation zone = ',nr,' cells,  nest_taubdy = ',nest_taubdy,'  nest_sbc = ',nest_sbc
@@ -935,7 +938,7 @@
 #endif
 #ifdef NETCDF
       if( myid.eq.0 )then
-        call ncchk( nf90_open(nestfile,nf90_nowrite,ncid) )
+        call ncchk( nf90_open(trim(nestrfile),nf90_nowrite,ncid) )
         call getdim(ncid,'time',pnrec)
       endif
 #ifdef MPI
@@ -970,7 +973,7 @@
       zero = 0.0
       if( myid.eq.0 )then
 #ifdef NETCDF
-        call ncchk( nf90_open(nestfile,nf90_nowrite,ncid) )
+        call ncchk( nf90_open(trim(nestrfile),nf90_nowrite,ncid) )
 #endif
         print *,'  nest_read:  loading parent record ',r,' (t = ',ptime(r),')'
       endif
@@ -1305,7 +1308,7 @@
         integer :: ncid,i,j,k
         allocate( buf(pnx,pny,pnz), f1(ib:ie,jb:je,nk), f2(ib:ie,jb:je,nk) )
 #ifdef NETCDF
-        if( myid.eq.0 ) call ncchk( nf90_open(nestfile,nf90_nowrite,ncid) )
+        if( myid.eq.0 ) call ncchk( nf90_open(trim(nestrfile),nf90_nowrite,ncid) )
 #endif
         call rdbuf(ncid,name,ra,buf)
         call interp3(buf,pnx,pny,pnz,f1,ib,ie,jb,je,nk,ixs,wxs,jys,wys,kzs,wzs,add)

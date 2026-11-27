@@ -403,6 +403,14 @@
               nest_nrelax,nest_taubdy,nest_sbc,                               &
               nest_znudge,nest_dznudge,nest_tautop
 
+      ! initial/boundary conditions from an external model (see extdata.F and README.extdata):
+      integer :: ext_read
+      character(len=8) :: ext_type
+      character(len=256), dimension(100) :: ext_files
+      real :: ext_zflat
+      integer :: ext_mavail
+      namelist /ext_params/ ext_read,ext_type,ext_files,ext_zflat,ext_mavail
+
 !  End namelists:
 
     CONTAINS

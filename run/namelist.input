@@ -467,3 +467,11 @@
  nest_tautop  = 30.0,
  /
 
+ &ext_params
+ ext_read  = 0,
+ ext_type  = 'hrrr',
+ ext_files = ' ',
+ ext_zflat = 5000.0,
+ ext_mavail = 2,
+ /
+

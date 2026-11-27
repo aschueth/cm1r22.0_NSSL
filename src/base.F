@@ -543,7 +543,12 @@
       IF( myid.eq.0 )THEN
         ! only processor 0 does this:
 
-        open(unit=40,file='input_sounding',status='old',err=9009)
+        if( ext_read.eq.1 )then
+          ! external-model base state (domain mean, written by ext_init)
+          open(unit=40,file='input_sounding_ext',status='old',err=9009)
+        else
+          open(unit=40,file='input_sounding',status='old',err=9009)
+        endif
 
         ! read surface parameters:
         read(40,*,err=9008) p_sfc, th_sfc, qv_sfc
