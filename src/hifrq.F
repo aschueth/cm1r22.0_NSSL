@@ -500,7 +500,7 @@
 
     docylsfc:  &
     if( doit )then
-    if( doazimavg .or. do_adapt_move )then
+    if( doazimavg )then
 
               ! dum1 = u at s pts
               ! dum2 = v at s pts
@@ -625,18 +625,6 @@
 
       call writehf(1,psfc,dat1,dat2,dat3,reqt,orec,nvar,varname,vardesc,varunit,myi1p,myi2p,myj1p,myj2p)
     ENDIF
-
-      !c-c-c-c-c-c-c-c-c-c
-
-    if( do_adapt_move )then
-      nvar = nvar+1
-      varname(nvar) = 'psmth'
-      vardesc(nvar) = 'psmth'
-      varunit(nvar) = 'Pa'
-      varlvls(nvar) = 0
-
-      call writehf(1,psmth,dat1,dat2,dat3,reqt,orec,nvar,varname,vardesc,varunit,myi1p,myi2p,myj1p,myj2p)
-    endif
 
       !c-c-c-c-c-c-c-c-c-c
 
@@ -1542,9 +1530,8 @@
     docyl:  &
     if( doit )then
 
-!!!      if(myid.eq.0) print *,'  doazimavg,do_adapt_move = ',doazimavg,do_adapt_move
 
-    if( doazimavg .or. do_adapt_move )then
+    if( doazimavg )then
 
               ! dum1 = u at s pts
               ! dum2 = v at s pts

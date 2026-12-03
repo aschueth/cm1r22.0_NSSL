@@ -1064,28 +1064,6 @@
 
   !.............................................
 
-    IF( do_adapt_move )THEN
-
-      n_out = n_out + 1
-      name_output(n_out) = 'psmth   '
-      desc_output(n_out) = 'smooth surface pressure for getcenter'
-      unit_output(n_out) = 'Pa'
-      grid_output(n_out) = '2'     ! s=scalar pts (3d) ; u=u pts (3d) ; v=v pts (3d) ; w=w pts (3d) ; 2=2d scalar pts
-
-          !$omp parallel do default(shared)  &
-          !$omp private(i,j)
-          do j=1,nj
-          do i=1,ni
-            dum2d(i,j) = psmth(i,j)
-          enddo
-          enddo
-
-        call   write2d(dum2d,fnum,srec,nwrite,nloop,dat1,dat2,dat3,reqt,myi1p,myi2p,myj1p,myj2p,ncid,time_index,name_output(n_out),levs_output(n_out))
-
-    ENDIF
-
-  !.............................................
-
     if(output_zs     .eq.1)then
 
       n_out = n_out + 1
@@ -4390,7 +4368,7 @@
 
     docyl:  &
     IF( doit )THEN
-    if( doazimavg .or. do_adapt_move )then
+    if( doazimavg )then
 
               ! dum1 = u at s pts
               ! dum2 = v at s pts

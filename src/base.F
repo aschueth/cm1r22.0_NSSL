@@ -39,6 +39,7 @@
       use goddard_module, only : T0K,T00K,RT0
       use cm1libs , only : rslf,rsif
       use getcape_module
+      use autotrans_module, only : u0_gr,v0_gr
 #ifdef MPI
       use mpi
 #endif
@@ -2680,17 +2681,32 @@
 !-----------------------------------------------------------------------
 !  subtract off umove and vmove (if applicable)
 
+      ! LQG storm-centering (autotrans.F):  keep the ground-relative base-state
+      ! winds;  autotrans sets u0 = u0_gr - umove as umove changes
+      if( imove.eq.1 .and. automove.ne.0 )then
+        if( .not. allocated(u0_gr) ) allocate( u0_gr(ib:ie+1,jb:je,kb:ke) )
+        if( .not. allocated(v0_gr) ) allocate( v0_gr(ib:ie,jb:je+1,kb:ke) )
+        u0_gr = 0.0
+        v0_gr = 0.0
+        do k=1,nk
+        do j=1,nj+1
+        do i=1,ni+1
+          u0_gr(i,j,k)=u0(i,j,k)
+          v0_gr(i,j,k)=v0(i,j,k)
+        enddo
+        enddo
+        enddo
+      endif
+
       if( imove.eq.1 )then
-        if( testcase.ne.17 )then
-          do k=1,nk
-          do j=1,nj+1
-          do i=1,ni+1
-            u0(i,j,k)=u0(i,j,k)-umove
-            v0(i,j,k)=v0(i,j,k)-vmove
-          enddo
-          enddo
-          enddo
-        endif
+        do k=1,nk
+        do j=1,nj+1
+        do i=1,ni+1
+          u0(i,j,k)=u0(i,j,k)-umove
+          v0(i,j,k)=v0(i,j,k)-vmove
+        enddo
+        enddo
+        enddo
       else
         umove=0.0
         vmove=0.0
@@ -2739,6 +2755,42 @@
       enddo
       enddo
       !--------
+
+      ! LQG storm-centering:  ghost cells (and k=0,nk+1) of the ground-relative
+      ! base-state winds, filled exactly as for u0,v0 (autotrans sets u0,v0 on
+      ! the whole array from these)
+      IF( imove.eq.1 .and. automove.ne.0 )THEN
+        call bcu(u0_gr)
+        call bcv(v0_gr)
+#ifdef MPI
+        call comm_3u_start(u0_gr,uw31,uw32,ue31,ue32,   &
+                                 us31,us32,un31,un32,reqs_u)
+        call comm_3u_end(u0_gr,uw31,uw32,ue31,ue32,   &
+                               us31,us32,un31,un32,reqs_u)
+        call getcorneru3(u0_gr,n3w1(1,1,1),n3w2(1,1,1),n3e1(1,1,1),n3e2(1,1,1),  &
+                               s3w1(1,1,1),s3w2(1,1,1),s3e1(1,1,1),s3e2(1,1,1))
+        call bcu2(u0_gr)
+        call comm_3v_start(v0_gr,vw31,vw32,ve31,ve32,   &
+                                 vs31,vs32,vn31,vn32,reqs_v)
+        call comm_3v_end(v0_gr,vw31,vw32,ve31,ve32,   &
+                               vs31,vs32,vn31,vn32,reqs_v)
+        call getcornerv3(v0_gr,n3w1(1,1,1),n3w2(1,1,1),n3e1(1,1,1),n3e2(1,1,1),  &
+                               s3w1(1,1,1),s3w2(1,1,1),s3e1(1,1,1),s3e2(1,1,1))
+        call bcv2(v0_gr)
+#endif
+        do j=jb,je
+        do i=ib,ie+1
+          u0_gr(i,j,0)    = cgs1*u0_gr(i,j,1)+cgs2*u0_gr(i,j,2)+cgs3*u0_gr(i,j,3)
+          u0_gr(i,j,nk+1) = cgt1*u0_gr(i,j,nk)+cgt2*u0_gr(i,j,nk-1)+cgt3*u0_gr(i,j,nk-2)
+        enddo
+        enddo
+        do j=jb,je+1
+        do i=ib,ie
+          v0_gr(i,j,0)    = cgs1*v0_gr(i,j,1)+cgs2*v0_gr(i,j,2)+cgs3*v0_gr(i,j,3)
+          v0_gr(i,j,nk+1) = cgt1*v0_gr(i,j,nk)+cgt2*v0_gr(i,j,nk-1)+cgt3*v0_gr(i,j,nk-2)
+        enddo
+        enddo
+      ENDIF
 
 !cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 !cc  End definition of base state wind (iwnd option)  ccccccccccccc

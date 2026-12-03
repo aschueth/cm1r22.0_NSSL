@@ -374,8 +374,6 @@
  doazimavg        =    .false.,
  azimavgfrq       =     3600.0,
  rlen             =   300000.0,
- do_adapt_move    =    .false.,
- adapt_move_frq   =     3600.0,
  /
 
  &param17

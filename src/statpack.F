@@ -22,6 +22,7 @@
       use constants, only : p00,cpdrd,reps
       use maxmin_module, only : maxmin,maxmin2d
       use cm1libs , only : rslf,rsif
+      use autotrans_module, only : X_kal,P_kal,X_lqg
 #ifdef NETCDF
       use writeout_nc_module, only : writestat_nc
 #endif
@@ -603,6 +604,93 @@
         enddo
       endif
       ENDIF
+
+  ! LQG storm-centering state (autotrans.F)
+  IF((automove.ne.0) .and. (myid.eq.0))then
+    nstat = nstat + 1
+    rstat(nstat) = X_kal(1,1)
+
+    nstat = nstat + 1
+    rstat(nstat) = X_kal(2,1)
+
+    nstat = nstat + 1
+    rstat(nstat) = X_kal(3,1)
+
+    nstat = nstat + 1
+    rstat(nstat) = X_kal(4,1)
+
+    write(6,101) 'X_kal', X_kal(1,1), X_kal(2,1), X_kal(3,1), X_kal(4,1)
+
+    nstat = nstat + 1
+    rstat(nstat) = P_kal(1,1)
+
+    nstat = nstat + 1
+    rstat(nstat) = P_kal(1,2)
+
+    nstat = nstat + 1
+    rstat(nstat) = P_kal(1,3)
+
+    nstat = nstat + 1
+    rstat(nstat) = P_kal(1,4)
+
+    nstat = nstat + 1
+    rstat(nstat) = P_kal(2,1)
+
+    nstat = nstat + 1
+    rstat(nstat) = P_kal(2,2)
+
+    nstat = nstat + 1
+    rstat(nstat) = P_kal(2,3)
+
+    nstat = nstat + 1
+    rstat(nstat) = P_kal(2,4)
+
+    nstat = nstat + 1
+    rstat(nstat) = P_kal(3,1)
+
+    nstat = nstat + 1
+    rstat(nstat) = P_kal(3,2)
+
+    nstat = nstat + 1
+    rstat(nstat) = P_kal(3,3)
+
+    nstat = nstat + 1
+    rstat(nstat) = P_kal(3,4)
+
+    nstat = nstat + 1
+    rstat(nstat) = P_kal(4,1)
+
+    nstat = nstat + 1
+    rstat(nstat) = P_kal(4,2)
+
+    nstat = nstat + 1
+    rstat(nstat) = P_kal(4,3)
+
+    nstat = nstat + 1
+    rstat(nstat) = P_kal(4,4)
+
+    write(6,101) 'P_kal', P_kal(1,1), P_kal(1,2), P_kal(1,3), P_kal(1,4)
+    write(6,101) '     ', P_kal(2,1), P_kal(2,2), P_kal(2,3), P_kal(2,4)
+    write(6,101) '     ', P_kal(3,1), P_kal(3,2), P_kal(3,3), P_kal(3,4)
+    write(6,101) '     ', P_kal(4,1), P_kal(4,2), P_kal(4,3), P_kal(4,4)
+
+    nstat = nstat + 1
+    rstat(nstat) = X_lqg(1,1)
+
+    nstat = nstat + 1
+    rstat(nstat) = X_lqg(2,1)
+
+    nstat = nstat + 1
+    rstat(nstat) = X_lqg(3,1)
+
+    nstat = nstat + 1
+    rstat(nstat) = X_lqg(4,1)
+
+    write(6,101) 'X_lqg', X_lqg(1,1), X_lqg(2,1), X_lqg(3,1), X_lqg(4,1)
+
+101 format(a5,' : ',4(f24.12,1x))
+
+  ENDIF
 
   myid0:  &
   IF(myid.eq.0)THEN
@@ -1462,6 +1550,130 @@
         desc_stat(stat_out) = text2
         unit_stat(stat_out) = 'kg'
       enddo
+    endif
+
+    ! LQG storm-centering state (autotrans.F)
+    if(automove.ne.0)then
+      stat_out = stat_out+1
+      name_stat(stat_out) = 'X_kal11'
+      desc_stat(stat_out) = 'Kalman filter object estimated x location'
+      unit_stat(stat_out) = 'm'
+
+      stat_out = stat_out+1
+      name_stat(stat_out) = 'X_kal21'
+      desc_stat(stat_out) = 'Kalman filter object estimated y location'
+      unit_stat(stat_out) = 'm'
+
+      stat_out = stat_out+1
+      name_stat(stat_out) = 'X_kal31'
+      desc_stat(stat_out) = 'Kalman filter object estimated u velocity'
+      unit_stat(stat_out) = 'm/s'
+
+      stat_out = stat_out+1
+      name_stat(stat_out) = 'X_kal41'
+      desc_stat(stat_out) = 'Kalman filter object estimated v velocity'
+      unit_stat(stat_out) = 'm/s'
+
+      stat_out = stat_out+1
+      name_stat(stat_out) = 'P_kal11'
+      desc_stat(stat_out) = 'Kalman filter covariance matrix P position 11'
+      unit_stat(stat_out) = 'm^2'
+
+      stat_out = stat_out+1
+      name_stat(stat_out) = 'P_kal12'
+      desc_stat(stat_out) = 'Kalman filter covariance matrix P position 12'
+      unit_stat(stat_out) = 'm^2'
+
+      stat_out = stat_out+1
+      name_stat(stat_out) = 'P_kal13'
+      desc_stat(stat_out) = 'Kalman filter covariance matrix P position 13'
+      unit_stat(stat_out) = 'm^2/s'
+
+      stat_out = stat_out+1
+      name_stat(stat_out) = 'P_kal14'
+      desc_stat(stat_out) = 'Kalman filter covariance matrix P position 14'
+      unit_stat(stat_out) = 'm^2/s'
+
+      stat_out = stat_out+1
+      name_stat(stat_out) = 'P_kal21'
+      desc_stat(stat_out) = 'Kalman filter covariance matrix P position 21'
+      unit_stat(stat_out) = 'm^2'
+
+      stat_out = stat_out+1
+      name_stat(stat_out) = 'P_kal22'
+      desc_stat(stat_out) = 'Kalman filter covariance matrix P position 22'
+      unit_stat(stat_out) = 'm^2'
+
+      stat_out = stat_out+1
+      name_stat(stat_out) = 'P_kal23'
+      desc_stat(stat_out) = 'Kalman filter covariance matrix P position 23'
+      unit_stat(stat_out) = 'm^2/s'
+
+      stat_out = stat_out+1
+      name_stat(stat_out) = 'P_kal24'
+      desc_stat(stat_out) = 'Kalman filter covariance matrix P position 24'
+      unit_stat(stat_out) = 'm^2/s'
+
+      stat_out = stat_out+1
+      name_stat(stat_out) = 'P_kal31'
+      desc_stat(stat_out) = 'Kalman filter covariance matrix P position 31'
+      unit_stat(stat_out) = 'm^2/s'
+
+      stat_out = stat_out+1
+      name_stat(stat_out) = 'P_kal32'
+      desc_stat(stat_out) = 'Kalman filter covariance matrix P position 32'
+      unit_stat(stat_out) = 'm^2/s'
+
+      stat_out = stat_out+1
+      name_stat(stat_out) = 'P_kal33'
+      desc_stat(stat_out) = 'Kalman filter covariance matrix P position 33'
+      unit_stat(stat_out) = 'm^2/s^2'
+
+      stat_out = stat_out+1
+      name_stat(stat_out) = 'P_kal34'
+      desc_stat(stat_out) = 'Kalman filter covariance matrix P position 34'
+      unit_stat(stat_out) = 'm^2/s^2'
+
+      stat_out = stat_out+1
+      name_stat(stat_out) = 'P_kal41'
+      desc_stat(stat_out) = 'Kalman filter covariance matrix P position 41'
+      unit_stat(stat_out) = 'm^2/s'
+
+      stat_out = stat_out+1
+      name_stat(stat_out) = 'P_kal42'
+      desc_stat(stat_out) = 'Kalman filter covariance matrix P position 42'
+      unit_stat(stat_out) = 'm^2/s'
+
+      stat_out = stat_out+1
+      name_stat(stat_out) = 'P_kal43'
+      desc_stat(stat_out) = 'Kalman filter covariance matrix P position 43'
+      unit_stat(stat_out) = 'm^2/s^2'
+
+      stat_out = stat_out+1
+      name_stat(stat_out) = 'P_kal44'
+      desc_stat(stat_out) = 'Kalman filter covariance matrix P position 44'
+      unit_stat(stat_out) = 'm^2/s^2'
+
+      stat_out = stat_out+1
+      name_stat(stat_out) = 'X_lqg11'
+      desc_stat(stat_out) = 'Inertial Frame x location'
+      unit_stat(stat_out) = 'm'
+
+      stat_out = stat_out+1
+      name_stat(stat_out) = 'X_lqg21'
+      desc_stat(stat_out) = 'Inertial Frame y location'
+      unit_stat(stat_out) = 'm'
+
+      stat_out = stat_out+1
+      name_stat(stat_out) = 'X_lqg31'
+      desc_stat(stat_out) = 'Inertial Frame u velocity'
+      unit_stat(stat_out) = 'm/s'
+
+      stat_out = stat_out+1
+      name_stat(stat_out) = 'X_lqg41'
+      desc_stat(stat_out) = 'Inertial Frame v velocity'
+      unit_stat(stat_out) = 'm/s'
+
     endif
 
 156   format(a3)

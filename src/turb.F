@@ -79,7 +79,7 @@
                         imp,jmp,kmp,kmt,cmp,rmp,                                         &
                         maxq,nbudget,adapt_dt,                                           &
                         dowr,outfile,terrain_flag,hpbl_grdm,use_avg_sfc,do_ib,           &
-                        bbc,tbc,sfcmodel,imove,umovesfc,vmovesfc,use_pbl,                &
+                        bbc,tbc,sfcmodel,imove,umove,vmove,use_pbl,                      &
                         oceanmodel,isfcflx,isftcflx,radopt,doimpl,                       &
                         idoles,sgsmodel,ipbl,idopbl,ramp_sgs,ramp_time,myid,             &
                         dot2p,t2p_avg,cm1setup,horizturb,idiss,output_dissten,           &
@@ -352,8 +352,8 @@
         do j=jb,je
         do i=ib,ie
           ! get ground-relative winds:
-          ugr(i,j,k) = ua(i,j,k)+umovesfc
-          vgr(i,j,k) = va(i,j,k)+vmovesfc
+          ugr(i,j,k) = ua(i,j,k)+umove
+          vgr(i,j,k) = va(i,j,k)+vmove
         enddo
         enddo
         enddo
