@@ -5,6 +5,15 @@ CM1 Numerical Model, Release 22.0  (cm1r22.0)
 
 ------------------------------------------------------------------------
 
+NOTE (this repository):  run/freezeH2O.dat (255 MB) and run/qr_acr_qgV2.dat
+(90 MB), the Thompson microphysics lookup tables, are not in the git
+repository because of GitHub's file-size limit.  Copy them into run/ from
+a stock cm1r22.0 download, or let CM1 create them:  if they are missing,
+the first run with Thompson microphysics (ptype = 8) computes the tables
+(this takes a while) and writes the two files.
+
+------------------------------------------------------------------------
+
 RETURNING USERS:  please read the "CHANGES" file for a summary of 
 changes in this release.  
 
