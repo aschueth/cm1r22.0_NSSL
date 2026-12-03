@@ -1,0 +1,15 @@
+# Thompson microphysics lookup tables (too large for GitHub; see README).
+run/freezeH2O.dat
+run/qr_acr_qgV2.dat
+
+# build output and test runs
+build_*/
+build_*.log
+*.o
+*.mod
+src/*.f90
+run/cm1.exe
+run/onefile.F
+tests/runs/
+tests/logs/
+__pycache__/
