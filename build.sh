@@ -29,6 +29,12 @@ FDEF=""; FLIB=""
 if [ "${FFTW:-auto}" != none ] && [ -f "$NC/lib/libfftw3.so" ]; then
   FDEF="-DFFTW"; FLIB="-lfftw3"
 fi
+# Zarr + ZFP output (output_format = 3) needs the zfp C library; used when
+# the env has it (ZFP=none builds without it)
+ZDEF=""; ZLIB=""
+if [ "${ZFP:-auto}" != none ] && [ -f "$NC/lib/libzfp.so" ]; then
+  ZDEF="-DZARR"; ZLIB="-lzfp"
+fi
 bdir=$here/build_$mode
 mkdir -p "$bdir/src" "$bdir/run"
 rsync -a --delete --exclude '*.o' --exclude '*.mod' --exclude '*.f90' "$src/" "$bdir/src/"
@@ -36,7 +42,7 @@ cd "$bdir/src"
 OPTS="-ffree-form -ffree-line-length-none -O2 -finline-functions --param=max-vartrack-size=0 -fallow-argument-mismatch"
 common=(OPTS="$OPTS" CPP="cpp -C -P -traditional -Wno-invalid-pp-token -ffreestanding"
         OUTPUTINC="-I$NC/include $RINC" OUTPUTLIB="-L$NC/lib -Wl,-rpath,$NC/lib"
-        OUTPUTOPT="-DNETCDF -DNCFPLUS $GDEF $FDEF" LINKOPTS="$RLIB $GLIB $FLIB -lnetcdff -lnetcdf")
+        OUTPUTOPT="-DNETCDF -DNCFPLUS $GDEF $FDEF $ZDEF" LINKOPTS="$RLIB $GLIB $FLIB $ZLIB -lnetcdff -lnetcdf")
 if [ "$mode" = mpi ]; then
   make -j8 FC=mpif90 DM="-DMPI $RDEF" "${common[@]}"
 else

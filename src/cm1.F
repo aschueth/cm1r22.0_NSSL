@@ -280,7 +280,7 @@
       real*8 :: xtime,time_solve,time_solve0,sum
       real :: rtime,cfl_target,ks_target,kminit,khinit,dttmp
       real :: steptime1,steptime2
-      integer :: i,j,k,k1,k2,n,nn,fnum,frec,confignum
+      integer :: i,j,k,k1,k2,n,nn,fnum,frec,confignum,izpass
       real :: tem0,tem
       logical :: getsfc,getpbl,update_sfc,startup,restarted,restart_prcl,reset,getrad
       logical :: dosolve,dorad,getdbz,getvt,getsed,getqdiags,doit,dotbud,doqbud,doubud,dovbud,dowbud,donudge,increment
@@ -560,6 +560,10 @@
       read(20,nml=param0)
       read(20,nml=param2)
       read(20,nml=param8)
+      ! output_format is needed for the decomposition (zarr output, = 3,
+      ! needs nx and ny to divide evenly):
+      rewind(20)
+      read(20,nml=param9)
       close(unit=20)
 
       ! note:  read remainder of namelist sections in param.F !
@@ -601,6 +605,13 @@
       nodex = numprocs
       nodey = 1
     ELSE
+      ! zarr output (output_format = 3): first try only decompositions in
+      ! which nx and ny divide evenly; if there are none, choose as usual
+      ! (and param.F stops with a message).
+      zpass:  &
+      do izpass = 1 , 2
+      if( izpass.eq.1 .and. output_format.ne.3 ) cycle zpass
+      if( izpass.eq.2 .and. minval.lt.1.0e29 ) exit zpass
       do n = numprocs , 1 , -1
         temy = float(n)
         temx = float(numprocs)/temy
@@ -613,7 +624,8 @@
 
         write(10,*) temx,temy,temni,temnj,temni/temnj
         ! only consider cases in which temx,temy are both integers:
-        if( abs(float(int(temx))-temx).lt.smeps )then
+        if( abs(float(int(temx))-temx).lt.smeps .and.                     &
+            ( izpass.eq.2 .or. ( mod(nx,nint(temx)).eq.0 .and. mod(ny,n).eq.0 ) ) )then
           write(10,*) '      temx,temy   = ',temx,temy
           write(10,*) '      temni,temnj = ',temni,temnj
           if( tem0.lt.minval )then
@@ -624,6 +636,7 @@
           endif
         endif
       enddo
+      enddo  zpass
       write(10,*)
       write(10,*) '  nodex,nodey = ',nodex,nodey,nodex*nodey,numprocs
       write(10,*)

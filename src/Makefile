@@ -166,6 +166,7 @@ SRC   = constants.F \
 	restart_write.F \
 	restart_read.F \
 	writeout_nc.F \
+	zarr_output.F \
 	radlib3d.F \
 	irrad3d.F \
 	sorad3d.F \
@@ -269,7 +270,7 @@ module_sf_myjsfc.o: module_ra_etc.o
 morrison.o: input.o constants.o
 module_mp_jensen_ishmael.o: input.o module_ra_etc.o
 mp_driver.o: constants.o input.o misclibs.o kessler.o goddard.o thompson.o lfoice.o morrison.o module_mp_nssl_2mom.o module_mp_p3.o module_mp_jensen_ishmael.o mmm_physics_wrapper.o mp_wsm6.o
-param.o: constants.o input.o init_terrain.o bc.o comm.o thompson.o morrison.o module_mp_nssl_2mom.o goddard.o lfoice.o module_mp_p3.o module_mp_jensen_ishmael.o ib_module.o eddy_recycle.o lsnudge.o mp_wsm6.o ccpp_kind_types.o
+param.o: constants.o input.o init_terrain.o bc.o comm.o thompson.o morrison.o module_mp_nssl_2mom.o goddard.o lfoice.o module_mp_p3.o module_mp_jensen_ishmael.o ib_module.o eddy_recycle.o lsnudge.o mp_wsm6.o ccpp_kind_types.o zarr_output.o
 parcel.o: constants.o input.o cm1libs.o bc.o comm.o writeout_nc.o
 pdef.o: input.o bc.o comm.o
 pdcomp.o: constants.o input.o poiss.o ib_module.o
@@ -298,7 +299,8 @@ thompson.o: input.o module_mp_radar.o module_ra_etc.o
 turb.o: constants.o input.o bc.o comm.o sfcphys.o sfclay.o slab.o oml.o cm1libs.o module_sf_gfdl.o module_bl_gfsedmf.o module_sf_mynn.o module_bl_mynn_wrapper.o module_bl_myjpbl.o module_sf_myjsfc.o turbnba.o misclibs.o ib_module.o turbtend.o mmm_physics_wrapper.o
 turbtend.o: constants.o input.o cm1libs.o
 turbnba.o: constants.o input.o bc.o comm.o
-writeout.o: constants.o input.o writeout_nc.o misclibs.o getcape.o ib_module.o cm1libs.o sfcphys.o eddy_recycle.o
+writeout.o: constants.o input.o writeout_nc.o misclibs.o getcape.o ib_module.o cm1libs.o sfcphys.o eddy_recycle.o zarr_output.o
+zarr_output.o: input.o
 writeout_nc.o: constants.o input.o autotrans.o
 
 bl_ysu.o: ccpp_kind_types.o
