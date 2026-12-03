@@ -50,13 +50,14 @@
                                tdiag,qdiag,phi1,phi2,                               &
                                pbl3d,pbl2d,pbl2dint, &
                                thpten,qvpten,qcpten,qipten,upten,vpten,qnipten,qncpten, &
-                               icenter,jcenter,xcenter,ycenter,domainlocx,domainlocy,adaptmovetim,mvrec,nwritemv,ug,vg, &
+                               icenter,jcenter,xcenter,ycenter,domainlocx,domainlocy,ug,vg, &
                                gamk,kmw,ufw,vfw,u1b,v1b,                                &
                                ntavg,rtavg,tavg,timavg,sfctavg,sfctimavg,               &
                                dum1,dat1,dat2,dat3,reqt,myi1p,myi2p,myj1p,myj2p,confignum)
           ! end_restart_write
       use input
       use lsnudge_module
+      use autotrans_module, only : X_kal,P_kal,X_lqg,autotrans_step
 #ifdef MPI
       use mpi
 #endif
@@ -140,8 +141,6 @@
       integer, intent(in   ) :: icenter,jcenter
       real, intent(in   ) :: xcenter,ycenter
       double precision, intent(in) :: domainlocx,domainlocy
-      double precision, intent(in   ) :: adaptmovetim
-      integer, intent(in   ) :: mvrec,nwritemv
       real, intent(in   ), dimension(kb:ke) :: ug,vg
       real, intent(in   ), dimension(kb:ke) :: gamk,kmw,ufw,vfw,u1b,v1b
       integer, intent(in   ), dimension(ntim) :: ntavg
@@ -562,11 +561,9 @@
       call hdr_put(rstfile,'trecw',trecw)
       call hdr_put(rstfile,'arecs',arecs)
       call hdr_put(rstfile,'arecw',arecw)
-      call hdr_put(rstfile,'mvrec',mvrec)
       call hdr_put(rstfile,'nwrite',nwrite)
       call hdr_put(rstfile,'nwritet',nwritet)
       call hdr_put(rstfile,'nwritea',nwritea)
-      call hdr_put(rstfile,'nwritemv',nwritemv)
       call hdr_put(rstfile,'nwriteh',nwriteh)
       call hdr_put(rstfile,'nrst',nrst)
       call hdr_put(rstfile,'nstatout',nstatout)
@@ -581,15 +578,34 @@
       call hdr_put(rstfile,'ycenter',ycenter)
       call hdr_put(rstfile,'umove',umove)
       call hdr_put(rstfile,'vmove',vmove)
-      call hdr_put(rstfile,'umovesfc',umovesfc)
-      call hdr_put(rstfile,'vmovesfc',vmovesfc)
-      call hdr_put(rstfile,'umovem1',umovem1)
-      call hdr_put(rstfile,'vmovem1',vmovem1)
-      call hdr_put(rstfile,'umovem2',umovem2)
-      call hdr_put(rstfile,'vmovem2',vmovem2)
+      ! LQG storm-centering state (autotrans.F)
+      call hdr_put(rstfile,'X_kal11',X_kal(1,1))
+      call hdr_put(rstfile,'X_kal21',X_kal(2,1))
+      call hdr_put(rstfile,'X_kal31',X_kal(3,1))
+      call hdr_put(rstfile,'X_kal41',X_kal(4,1))
+      call hdr_put(rstfile,'X_lqg11',X_lqg(1,1))
+      call hdr_put(rstfile,'X_lqg21',X_lqg(2,1))
+      call hdr_put(rstfile,'X_lqg31',X_lqg(3,1))
+      call hdr_put(rstfile,'X_lqg41',X_lqg(4,1))
+      call hdr_put(rstfile,'P_kal11',P_kal(1,1))
+      call hdr_put(rstfile,'P_kal12',P_kal(1,2))
+      call hdr_put(rstfile,'P_kal13',P_kal(1,3))
+      call hdr_put(rstfile,'P_kal14',P_kal(1,4))
+      call hdr_put(rstfile,'P_kal21',P_kal(2,1))
+      call hdr_put(rstfile,'P_kal22',P_kal(2,2))
+      call hdr_put(rstfile,'P_kal23',P_kal(2,3))
+      call hdr_put(rstfile,'P_kal24',P_kal(2,4))
+      call hdr_put(rstfile,'P_kal31',P_kal(3,1))
+      call hdr_put(rstfile,'P_kal32',P_kal(3,2))
+      call hdr_put(rstfile,'P_kal33',P_kal(3,3))
+      call hdr_put(rstfile,'P_kal34',P_kal(3,4))
+      call hdr_put(rstfile,'P_kal41',P_kal(4,1))
+      call hdr_put(rstfile,'P_kal42',P_kal(4,2))
+      call hdr_put(rstfile,'P_kal43',P_kal(4,3))
+      call hdr_put(rstfile,'P_kal44',P_kal(4,4))
+      call hdr_put(rstfile,'autotrans_step',autotrans_step)
       call hdr_put(rstfile,'domainlocx',domainlocx)
       call hdr_put(rstfile,'domainlocy',domainlocy)
-      call hdr_put(rstfile,'adaptmovetim',adaptmovetim)
       call hdr_put(rstfile,'cflmax',cflmax)
       call hdr_put(rstfile,'mtime',mtime)
       call hdr_put(rstfile,'stattim',stattim)
@@ -681,7 +697,8 @@
 
   num = 0
 
-  IF( do_lsnudge .or. do_adapt_move )THEN
+  ! (automove:  ug,vg,u0,v0 change with umove,vmove; see autotrans.F)
+  IF( do_lsnudge .or. automove.ne.0 )THEN
 
     in_file = in_file_yes
 
@@ -1934,7 +1951,7 @@
 
     !...................................................................
 
-    IF( restart_file_u0 .or. do_lsnudge .or. do_adapt_move )THEN
+    IF( restart_file_u0 .or. do_lsnudge .or. automove.ne.0 )THEN
       in_file = in_file_yes
       call writer(ni+1,nj,1,nk,nx+1,ny,u0(ib,jb,1),'u0      ',     &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecu,ufile,   &
@@ -1948,7 +1965,7 @@
 
     !...................................................................
 
-    IF( restart_file_v0 .or. do_lsnudge .or. do_adapt_move )THEN
+    IF( restart_file_v0 .or. do_lsnudge .or. automove.ne.0 )THEN
       in_file = in_file_yes
       call writer(ni,nj+1,1,nk,nx,ny+1,v0(ib,jb,1),'v0      ',     &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecv,vfile,   &

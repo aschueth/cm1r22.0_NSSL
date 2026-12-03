@@ -33,7 +33,7 @@
               restart_file_zs,restart_file_zh,restart_file_zf,                &
               restart_file_diags,restart_use_theta,restart_reset_frqtim,      &
               dolsw,dodomaindiag,doazimavg,dohifrq,dohturb,dovturb,pdcomp,    &
-              use_pbl,use_avg_sfc,dot2p,iusetke,do_adapt_move,                &
+              use_pbl,use_avg_sfc,dot2p,iusetke,                              &
               bl_mynn_tkeadvect,idoles,idopbl,dotimeavg,interp_on_restart,    &
               do_recycle_w,do_recycle_s,do_recycle_e,do_recycle_n,            &
               do_lsnudge,do_lsnudge_u,do_lsnudge_v,do_lsnudge_th,do_lsnudge_qv, &
@@ -93,6 +93,7 @@
               wbc,ebc,sbc,nbc,bbc,tbc,irbc,roflux,nudgeobc,                   &
               isnd,iwnd,itern,iinit,                                          &
               irandp,irandprst,numrand,ibalance,iorigin,axisymm,imove,iptra,npt,pdtra, &
+              automove,                                                       &
               iprcl,nparcels,                                                 &
               stretch_x,stretch_y,stretch_z,                                  &
               bc_temp,ibw,ibe,ibs,ibn,npvals,                                 &
@@ -173,7 +174,7 @@
               si1,si2,sj1,sj2,ssk1,ssk2,                                      &
               ti1,ti2,tj1,tj2,ttk1,ttk2,                                      &
               ui1,ui2,uj1,uj2,uk1,uk2,                                        &
-              vi1,vi2,vj1,vj2,vk1,vk2,imovesave,                              &
+              vi1,vi2,vj1,vj2,vk1,vk2,                                        &
               mynn_tsq,mynn_qsq,mynn_cov,mynn_sh3d,mynn_sm3d,mynn_el_pbl,     &
               mynn_qc_bl,mynn_qi_bl,mynn_cldfra_bl,mynn_qwt,mynn_qshear,      &
               mynn_qbuoy,mynn_qdiss,mynn_dqke,mynn_qke_adv,mynn_qke,          &
@@ -197,9 +198,14 @@
 
 !-----------------------------------------------------------------------
 
+      ! LQG storm-centering (autotrans.F) tuning, one value per automove mode
+      ! (1 supercell, 2 QLCS, 3 tornado, 4 hurricane):  log10 of the Kalman
+      ! acceleration-noise variance (m2 s-4), and qlqr2-qlqr1 (the LQR
+      ! position-closing time scale is 10**(lqg_delta/2) s)
+      real, dimension(4) :: lqg_sigv2,lqg_delta
+
       real :: dx,dy,dz,dtl,cfl_limit,timax,run_time,                          &
            kdiff2,kdiff6,fcor,kdiv,alph,rdalpha,zd,xhd,alphobc,umove,vmove,   &
-           umovem1,umovem2,vmovem1,vmovem2,umovesfc,vmovesfc,umovesave,vmovesave, &
            v_t,l_h,lhref1,lhref2,l_inf,brkup_db,ndcnst,nt_c,cnstch,cnstcq,cnstcd, &
            dx_inner,dx_outer,nos_x_len,tot_x_len,                             &
            dy_inner,dy_outer,nos_y_len,tot_y_len,                             &
@@ -226,7 +232,6 @@
            cnst_znt,cnst_shflx,cnst_lhflx,cnst_ust,ramp_time,                 &
            ddr,rlen,centerx,centery,                                          &
            rad_solcon,rad_jday,rad_zenangle,rad_declin,rad_hrang,             &
-           adapt_move_frq,                                                    &
            base_pbot,base_ptop,base_thbot,base_thtop,base_qvbot,base_qvtop,   &
            base_tbot,base_ttop,base_pibot,base_pitop,                         &
            les_subdomain_xlen,les_subdomain_ylen,                             &
@@ -308,7 +313,7 @@
           wbc,ebc,sbc,nbc,bbc,tbc,irbc,roflux,nudgeobc,                 &
           isnd,iwnd,itern,iinit,                                        &
           irandp,irandprst,numrand,ibalance,iorigin,axisymm,imove,iptra,npt,pdtra, &
-          iprcl,nparcels
+          automove,lqg_sigv2,lqg_delta,iprcl,nparcels
       namelist /param3/ kdiff2,kdiff6,fcor,kdiv,alph,rdalpha,zd,xhd,alphobc, &
                         umove,vmove,v_t,l_h,lhref1,lhref2,l_inf,brkup_db,ndcnst,nt_c, &
                         csound,cstar,solconrce,zenanglrce
@@ -370,7 +375,7 @@
       namelist /param14/                                                      &
               dodomaindiag,diagfrq
       namelist /param15/                                                      &
-              doazimavg,azimavgfrq,rlen,do_adapt_move,adapt_move_frq
+              doazimavg,azimavgfrq,rlen
       namelist /param17/                                                      &
               les_subdomain_shape,les_subdomain_xlen,les_subdomain_ylen,      &
               les_subdomain_dlen,les_subdomain_trnslen

@@ -219,6 +219,11 @@
 701   continue
       rewind(20)
 
+      automove = 0      ! LQG storm-centering (autotrans.F); optional
+      ! LQG tuning (optional):  automove = 1 tuned (sigv2 = -10.8, delta = 1.4);
+      ! 2, 3, 4 untuned (the r21.1 values)
+      lqg_sigv2 = (/ -10.8 , -10.629036 , -10.629036 , -10.629036 /)
+      lqg_delta = (/   1.4 ,   4.150867 ,   4.150867 ,   4.150867 /)
       read(20,nml=param2,end=702)
 702   continue
       rewind(20)
@@ -424,6 +429,9 @@
       call MPI_BCAST(iorigin  ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(axisymm  ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(imove    ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(automove ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(lqg_sigv2,4,MPI_REAL,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(lqg_delta,4,MPI_REAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(iptra    ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(npt      ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(pdtra    ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
@@ -709,8 +717,6 @@
       call MPI_BCAST(doazimavg     ,1,MPI_LOGICAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(azimavgfrq    ,1,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(rlen          ,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
-      call MPI_BCAST(do_adapt_move ,1,MPI_LOGICAL,0,MPI_COMM_WORLD,ierr)
-      call MPI_BCAST(adapt_move_frq,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
 
       call MPI_BCAST(les_subdomain_shape   ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(les_subdomain_xlen    ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
@@ -825,27 +831,6 @@
 
       if(imove.eq.0) umove=0.0
       if(imove.eq.0) vmove=0.0
-      if(axisymm.eq.1) do_adapt_move=.false.
-      if( do_adapt_move )then
-        ! set to zero by default
-        umove = 0.0
-        vmove = 0.0
-        umovem1 = umove
-        umovem2 = umove
-        vmovem1 = vmove
-        vmovem2 = vmove
-        imove = 1
-        if( axisymm.eq.1 )then
-          ! turn off for axisymmetric runs:
-          imove = 0
-        endif
-      endif
-
-      imovesave = imove
-      umovesave = umove
-      vmovesave = vmove
-      umovesfc = umove
-      vmovesfc = vmove
 
       irst = max( irst , 0 )
       irst = min( irst , 1 )
@@ -2579,6 +2564,30 @@
           call stopcm1
         ENDIF
       ENDIF
+      !-----
+      ! LQG storm-centering (autotrans.F):
+      IF( automove.ne.0 )THEN
+        doit = .false.
+#ifndef FFTW
+        if( automove.eq.1 ) doit = .true.
+#endif
+        IF( automove.lt.0 .or. automove.gt.4 .or. imove.ne.1 .or.                     &
+            nest_read.eq.1 .or. doit )THEN
+          if(myid.eq.0)then
+          print *
+          print *,'  automove (LQG storm-centering) requires: '
+          print *,'    automove = 0, 1 (supercell), 2 (QLCS), 3 (tornado), or 4 (hurricane)  (got ',automove,')'
+          print *,'    imove = 1  (got ',imove,')'
+          print *,'    nest_read = 0 and ext_read = 0 (not yet supported; got ',nest_read,ext_read,')'
+          print *,'    automove = 1 needs CM1 built with FFTW (-DFFTW -lfftw3)'
+          print *
+          endif
+#ifdef MPI
+          call MPI_BARRIER (MPI_COMM_WORLD,ierr)
+#endif
+          call stopcm1
+        ENDIF
+      ENDIF
       IF( slant_sw.eq.1 .and. axisymm.ne.0 )THEN
         if(myid.eq.0)then
         print *
@@ -3284,6 +3293,9 @@
       if(dowr) write(outfile,*) 'iorigin   =',iorigin
       if(dowr) write(outfile,*) 'axisymm   =',axisymm
       if(dowr) write(outfile,*) 'imove     =',imove
+      if(dowr) write(outfile,*) 'automove  =',automove
+      if(dowr) write(outfile,*) 'lqg_sigv2 =',lqg_sigv2
+      if(dowr) write(outfile,*) 'lqg_delta =',lqg_delta
       if(dowr) write(outfile,*) 'iptra     =',iptra
       if(dowr) write(outfile,*) 'npt       =',npt
       if(dowr) write(outfile,*) 'pdtra     =',pdtra

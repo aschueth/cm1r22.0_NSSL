@@ -85,6 +85,9 @@
  iorigin   =  2,
  axisymm   =  0,
  imove     =  1,
+ automove  =  0,
+ lqg_sigv2 = -10.8, -10.629036, -10.629036, -10.629036,
+ lqg_delta =   1.4,   4.150867,   4.150867,   4.150867,
  iptra     =  0,
  npt       =  1,
  pdtra     =  1,
@@ -375,8 +378,6 @@
  doazimavg        =    .false.,
  azimavgfrq       =     3600.0,
  rlen             =   500000.0,
- do_adapt_move    =    .false.,
- adapt_move_frq   =     3600.0,
  /
 
  &param17

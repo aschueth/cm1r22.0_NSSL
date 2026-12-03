@@ -8568,7 +8568,7 @@
                          south,newsouth,north,newnorth)
 
       use input, only : ib,ie,jb,je,ni,nj,imp,jmp,cmp,ngxy,ibw,ibe,ibs,ibn,   &
-                        umovesfc,vmovesfc,rdx,rdy,hadvordrs,wbc,ebc,sbc,nbc,  &
+                        umove,vmove,rdx,rdy,      hadvordrs,wbc,ebc,sbc,nbc,  &
                         timestats,time_swath,mytime
 #ifdef MPI
       use comm_module, only : comm_2d_start,comm_2dew_end,comm_2dns_end
@@ -8704,14 +8704,14 @@
 
 !-------------------------
 
-    if(abs(umovesfc).gt.0.01)then
+    if(abs(umove).gt.0.01)then
 
     if( hadvordrs.le.4 )then
 !$omp parallel do default(shared)  &
 !$omp private(i,j)
       do j=1,nj
       do i=1,ni+1
-        if(umovesfc.ge.0.0)then
+        if(umove.ge.0.0)then
           dum1(i,j) = weno3(s(i+1,j),s(i  ,j),s(i-1,j),weps)
         else
           dum1(i,j) = weno3(s(i-2,j),s(i-1,j),s(i  ,j),weps)
@@ -8723,7 +8723,7 @@
 !$omp private(i,j)
       do j=1,nj
       do i=1,ni+1
-        if(umovesfc.ge.0.0)then
+        if(umove.ge.0.0)then
           dum1(i,j) = weno5(s(i+2,j),s(i+1,j),s(i  ,j),s(i-1,j),s(i-2,j),weps)
         else
           dum1(i,j) = weno5(s(i-3,j),s(i-2,j),s(i-1,j),s(i  ,j),s(i+1,j),weps)
@@ -8735,7 +8735,7 @@
 !$omp private(i,j)
       do j=1,nj
       do i=1,ni+1
-        if(umovesfc.ge.0.0)then
+        if(umove.ge.0.0)then
           dum1(i,j) = weno7(s(i+3,j),s(i+2,j),s(i+1,j),s(i  ,j),s(i-1,j),s(i-2,j),s(i-3,j),weps)
         else
           dum1(i,j) = weno7(s(i-4,j),s(i-3,j),s(i-2,j),s(i-1,j),s(i  ,j),s(i+1,j),s(i+2,j),weps)
@@ -8747,7 +8747,7 @@
 !$omp private(i,j)
       do j=1,nj
       do i=1,ni+1
-        if(umovesfc.ge.0.0)then
+        if(umove.ge.0.0)then
           dum1(i,j) = weno9(s(i+4,j),s(i+3,j),s(i+2,j),s(i+1,j),s(i  ,j),s(i-1,j),s(i-2,j),s(i-3,j),s(i-4,j),weps)
         else
           dum1(i,j) = weno9(s(i-5,j),s(i-4,j),s(i-3,j),s(i-2,j),s(i-1,j),s(i  ,j),s(i+1,j),s(i+2,j),s(i+3,j),weps)
@@ -8767,14 +8767,14 @@
 
 !-------------------------
 
-    if(abs(vmovesfc).gt.0.01)then
+    if(abs(vmove).gt.0.01)then
 
     if( hadvordrs.le.4 )then
 !$omp parallel do default(shared)  &
 !$omp private(i,j)
       do j=1,nj+1
       do i=1,ni
-        if(vmovesfc.ge.0.0)then
+        if(vmove.ge.0.0)then
           dum2(i,j) = weno3(s(i,j+1),s(i,j  ),s(i,j-1),weps)
         else
           dum2(i,j) = weno3(s(i,j-2),s(i,j-1),s(i,j  ),weps)
@@ -8786,7 +8786,7 @@
 !$omp private(i,j)
       do j=1,nj+1
       do i=1,ni
-        if(vmovesfc.ge.0.0)then
+        if(vmove.ge.0.0)then
           dum2(i,j) = weno5(s(i,j+2),s(i,j+1),s(i,j  ),s(i,j-1),s(i,j-2),weps)
         else
           dum2(i,j) = weno5(s(i,j-3),s(i,j-2),s(i,j-1),s(i,j  ),s(i,j+1),weps)
@@ -8798,7 +8798,7 @@
 !$omp private(i,j)
       do j=1,nj+1
       do i=1,ni
-        if(vmovesfc.ge.0.0)then
+        if(vmove.ge.0.0)then
           dum2(i,j) = weno7(s(i,j+3),s(i,j+2),s(i,j+1),s(i,j  ),s(i,j-1),s(i,j-2),s(i,j-3),weps)
         else
           dum2(i,j) = weno7(s(i,j-4),s(i,j-3),s(i,j-2),s(i,j-1),s(i,j  ),s(i,j+1),s(i,j+2),weps)
@@ -8810,7 +8810,7 @@
 !$omp private(i,j)
       do j=1,nj+1
       do i=1,ni
-        if(vmovesfc.ge.0.0)then
+        if(vmove.ge.0.0)then
           dum2(i,j) = weno9(s(i,j+4),s(i,j+3),s(i,j+2),s(i,j+1),s(i,j  ),s(i,j-1),s(i,j-2),s(i,j-3),s(i,j-4),weps)
         else
           dum2(i,j) = weno9(s(i,j-5),s(i,j-4),s(i,j-3),s(i,j-2),s(i,j-1),s(i,j  ),s(i,j+1),s(i,j+2),s(i,j+3),weps)
@@ -8830,8 +8830,8 @@
       do j=1,nj
       do i=1,ni
         s(i,j)=max( rmax , sfc(i,j)+tem*(                          &
-                          umovesfc*(dum1(i+1,j)-dum1(i,j))*rdx*uh(i)  &
-                         +vmovesfc*(dum2(i,j+1)-dum2(i,j))*rdy*vh(j) ) )
+                          umove*(dum1(i+1,j)-dum1(i,j))*rdx*uh(i)  &
+                         +vmove*(dum2(i,j+1)-dum2(i,j))*rdy*vh(j) ) )
       enddo
       enddo
 

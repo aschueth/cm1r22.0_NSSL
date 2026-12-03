@@ -233,6 +233,11 @@
           - Rotunno et al. (2016), doi:10.1175/JAS-D-16-0038.1
             Bryan et al. (2017), doi:0.1175/MWR-D-16-0339.1
           - See options in param22 section below
+          - With imove = 1 the domain moves as in any other case (the
+            boundaries in the direction of motion must be open or
+            periodic).  For a vortex translating over the ground in still
+            air, use a uniform wind equal to the translation speed,
+            balanced with lspgrad = 1, and umove,vmove equal to it.
 
              --- NEW  ---
     18 = Bryan-Rotunno cold-pool (BR14)
@@ -756,6 +761,84 @@
  imove - Move domain at constant speed (0=no, 1=yes)
 
            For imove=1, user must set umove and vmove.
+
+ automove - LQG storm-centering (src/autotrans.F):  with imove=1, change
+            umove,vmove every time step to keep a storm near the domain
+            centre.  A Kalman filter estimates the storm's position and
+            motion from an observation each step (every 0.5 s for 3,
+            every 60 s for 4), and a linear-quadratic
+            regulator (LQR) sets the domain motion.  Starts on the 5th
+            time step.
+
+                  0 = off (default)
+                  1 = supercell:  2D tracking of the centroid of 2-5 km
+                      updraft helicity (smoothed with a 5 km Gaussian;
+                      values above the 99.75th percentile, within 10 km of
+                      the estimated position; the domain centre if there
+                      are none, or if the unsmoothed UH within 10 km is
+                      everywhere below 100 m2/s2).  Tracking starts with
+                      umove,vmove = 2/3 of the 0-6 km mean wind.  Needs
+                      CM1 built with FFTW (-DFFTW, -lfftw3; build.sh does
+                      this when the environment has FFTW).
+                  2 = QLCS:  1D (x only) tracking of the leading edge of
+                      the cold pool:  the easternmost column where the
+                      y-mean theta' at the lowest level, relative to the
+                      eastern edge, is <= -4 K (the domain centre if no
+                      column is that cold)
+                  3 = tornado:  2D tracking of the point with the largest
+                      azimuthally averaged tangential wind (radius < 500 m,
+                      lowest 200 m) within 500 m of the minimum pressure
+                      perturbation at the lowest level, anywhere in the
+                      domain (the domain centre if there is no cyclonic
+                      circulation).  For idealized vortices on fine grids:
+                      the radius of maximum wind must be < 500 m and dx much
+                      smaller (there are no points to average for dx above
+                      ~700 m).  Observations are every 0.5 s of model time
+                      (every step if dt > 0.5 s);  the filter predicts in
+                      between.  The centre is found with a coarse-to-fine
+                      search (100 m spacing down to every grid point).  The
+                      constants are at the top of autotrans.F (tor_*).
+                  4 = hurricane (UNTESTED):  as 3, with the values of
+                      CM1's TC centre finder (getcenter):  radius < 150 km,
+                      lowest 4 km, within 30 km of the minimum pressure
+                      perturbation, an observation every 60 s, and a
+                      coarse-to-fine search starting at 6 km spacing.  It
+                      has not been run and likely needs its own tuning
+                      (constants hur_* at the top of autotrans.F).  Replaces
+                      r22's do_adapt_move, which has been removed.
+
+            umove,vmove are updated at the end of each time step, and ug,vg
+            (relative to the domain) change with them.  The filter and
+            controller are rebuilt when dt changes (adapt_dt = 1), and
+            behave the same in time for any dt.  Each update writes a row
+            to cm1out_lqg.csv in the run directory.
+
+            Requires imove = 1.  Not available with
+            nest_read or ext_read (yet).  The filter state (X_kal, P_kal,
+            X_lqg) is written to the stats file, netcdf output, and restart
+            files, so a restart continues the tracking.
+
+ lqg_sigv2 - LQG tuning (automove), four REAL values, one per automove
+             mode (1, 2, 3, 4):  log10 of the Kalman filter's acceleration
+             noise variance sigv (m2/s4), with the observation variance
+             fixed at 1 m2.  It sets the filter time scale
+             1/omega = sigv**(-1/4) s (higher = faster, noisier tracking):
+             -10.8 gives 501 s.
+             Default:  -10.8, -10.629036, -10.629036, -10.629036
+
+ lqg_delta - LQG tuning (automove), four REAL values, one per automove
+             mode:  qlqr2 - qlqr1, the log10 ratio of the LQR velocity and
+             position weights (qlqr1 = 8, control weight 1).  The domain
+             matches the estimated storm velocity within about one step
+             and closes a position offset in 10**(lqg_delta/2) s:  1.4
+             gives 5.0 s.
+             Default:  1.4, 4.150867, 4.150867, 4.150867
+
+             Mode 1 (supercell) is tuned (offline replay of 22 supercell
+             runs).  Modes 2-4 keep the original (r21.1) values, which have
+             not been tuned.  The gains come from closed-form steady-state
+             solutions (see autotrans.F), so any values may be used without
+             recompiling.  Both may be omitted (the defaults are used).
 
  iptra - Integrate passive fluid tracer? (0=no, 1=yes)
 
@@ -1984,15 +2067,8 @@
 
   rlen  -  Length (m) of analysis grid (in radial direction).
 
-  do_adapt_move  -  Automatically identify center of a storm (using min 
-           surface pressure), and adaptively adjust umove,vmove to keep 
-           the storm near the center of the domain.
-
-           Caution: this is an experimental capability in CM1 
-           (although it seems to work well in our tests).
-
-  adapt_move_frq  -  Frequency (seconds) to identify center of storm, 
-           and update umove,vmove (when do_adapt_move = .true.)
+  (do_adapt_move and adapt_move_frq have been removed:  remove them from
+   older namelist.input files.  For adaptive domain motion use automove.)
 
 
 

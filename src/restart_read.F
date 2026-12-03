@@ -75,7 +75,7 @@
                               qpten,qtten,qvten,qcten,pta,pdata,ploc,ppx,phi1,phi2, &
                               pbl3d,pbl2d,pbl2dint, &
                               thpten,qvpten,qcpten,qipten,upten,vpten,qnipten,qncpten, &
-                              icenter,jcenter,xcenter,ycenter,domainlocx,domainlocy,adaptmovetim,mvrec,nwritemv,ug,vg, &
+                              icenter,jcenter,xcenter,ycenter,domainlocx,domainlocy,ug,vg, &
                               gamk,kmw,ufw,vfw,u1b,v1b,                                &
                               ntavg,rtavg,tavg,timavg,sfctavg,sfctimavg,               &
                               dum1,dum2,dat1,dat2,dat3,reqt,myi1p,myi2p,myj1p,myj2p,restarted,restart_prcl,  &
@@ -84,6 +84,7 @@
           ! end_restart_read
       use input
       use lsnudge_module
+      use autotrans_module, only : X_kal,P_kal,X_lqg,autotrans_step
       use goddard_module, only : consat,consat2
       use lfoice_module, only : lfoice_init
       use bc_module, only : bc2d
@@ -170,8 +171,6 @@
       integer, intent(inout) :: icenter,jcenter
       real, intent(inout) :: xcenter,ycenter
       double precision, intent(inout) :: domainlocx,domainlocy
-      double precision, intent(inout) :: adaptmovetim
-      integer, intent(inout) :: mvrec,nwritemv
       real, intent(inout), dimension(kb:ke) :: ug,vg
       real, intent(inout), dimension(kb:ke) :: gamk,kmw,ufw,vfw,u1b,v1b
       integer, intent(inout), dimension(ntim) :: ntavg
@@ -689,11 +688,9 @@
       call hdr_get(rstfile,trecw)
       call hdr_get(rstfile,arecs)
       call hdr_get(rstfile,arecw)
-      call hdr_get(rstfile,mvrec)
       call hdr_get(rstfile,nwrite)
       call hdr_get(rstfile,nwritet)
       call hdr_get(rstfile,nwritea)
-      call hdr_get(rstfile,nwritemv)
       call hdr_get(rstfile,nwriteh)
       call hdr_get(rstfile,nrst)
       call hdr_get(rstfile,nstatout)
@@ -708,15 +705,34 @@
       call hdr_get(rstfile,ycenter)
       call hdr_get(rstfile,umove)
       call hdr_get(rstfile,vmove)
-      call hdr_get(rstfile,umovesfc)
-      call hdr_get(rstfile,vmovesfc)
-      call hdr_get(rstfile,umovem1)
-      call hdr_get(rstfile,vmovem1)
-      call hdr_get(rstfile,umovem2)
-      call hdr_get(rstfile,vmovem2)
+      ! LQG storm-centering state (autotrans.F)
+      call hdr_get(rstfile,X_kal(1,1))
+      call hdr_get(rstfile,X_kal(2,1))
+      call hdr_get(rstfile,X_kal(3,1))
+      call hdr_get(rstfile,X_kal(4,1))
+      call hdr_get(rstfile,X_lqg(1,1))
+      call hdr_get(rstfile,X_lqg(2,1))
+      call hdr_get(rstfile,X_lqg(3,1))
+      call hdr_get(rstfile,X_lqg(4,1))
+      call hdr_get(rstfile,P_kal(1,1))
+      call hdr_get(rstfile,P_kal(1,2))
+      call hdr_get(rstfile,P_kal(1,3))
+      call hdr_get(rstfile,P_kal(1,4))
+      call hdr_get(rstfile,P_kal(2,1))
+      call hdr_get(rstfile,P_kal(2,2))
+      call hdr_get(rstfile,P_kal(2,3))
+      call hdr_get(rstfile,P_kal(2,4))
+      call hdr_get(rstfile,P_kal(3,1))
+      call hdr_get(rstfile,P_kal(3,2))
+      call hdr_get(rstfile,P_kal(3,3))
+      call hdr_get(rstfile,P_kal(3,4))
+      call hdr_get(rstfile,P_kal(4,1))
+      call hdr_get(rstfile,P_kal(4,2))
+      call hdr_get(rstfile,P_kal(4,3))
+      call hdr_get(rstfile,P_kal(4,4))
+      call hdr_get(rstfile,autotrans_step)
       call hdr_get(rstfile,domainlocx)
       call hdr_get(rstfile,domainlocy)
-      call hdr_get(rstfile,adaptmovetim)
       call hdr_get(rstfile,cflmax)
       call hdr_get(rstfile,mtime)
       call hdr_get(rstfile,stattim)
@@ -1016,9 +1032,6 @@
       call disp_err( nf90_inq_varid(ncid,"arecw",varid) , .true. )
       call disp_err( nf90_get_var(ncid,varid,arecw,(/time_index/)) , .true. )
 
-      call disp_err( nf90_inq_varid(ncid,"mvrec",varid) , .true. )
-      call disp_err( nf90_get_var(ncid,varid,mvrec,(/time_index/)) , .true. )
-
       call disp_err( nf90_inq_varid(ncid,"nwrite",varid) , .true. )
       call disp_err( nf90_get_var(ncid,varid,nwrite,(/time_index/)) , .true. )
 
@@ -1027,9 +1040,6 @@
 
       call disp_err( nf90_inq_varid(ncid,"nwritea",varid) , .true. )
       call disp_err( nf90_get_var(ncid,varid,nwritea,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"nwritemv",varid) , .true. )
-      call disp_err( nf90_get_var(ncid,varid,nwritemv,(/time_index/)) , .true. )
 
       call disp_err( nf90_inq_varid(ncid,"nwriteh",varid) , .true. )
       call disp_err( nf90_get_var(ncid,varid,nwriteh,(/time_index/)) , .true. )
@@ -1075,9 +1085,6 @@
 
       call disp_err( nf90_inq_varid(ncid,"domainlocy",varid) , .true. )
       call disp_err( nf90_get_var(ncid,varid,domainlocy,(/time_index/)) , .true. )
-
-      call disp_err( nf90_inq_varid(ncid,"adaptmovetim",varid) , .true. )
-      call disp_err( nf90_get_var(ncid,varid,adaptmovetim,(/time_index/)) , .true. )
 
       call disp_err( nf90_inq_varid(ncid,"cflmax",varid) , .true. )
       call disp_err( nf90_get_var(ncid,varid,cflmax,(/time_index/)) , .true. )
@@ -1158,11 +1165,9 @@
       call MPI_BCAST(trecw  ,1,MPI_INTEGER         ,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(arecs  ,1,MPI_INTEGER         ,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(arecw  ,1,MPI_INTEGER         ,0,MPI_COMM_WORLD,ierr)
-      call MPI_BCAST(mvrec  ,1,MPI_INTEGER         ,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(nwrite ,1,MPI_INTEGER         ,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(nwritet,1,MPI_INTEGER         ,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(nwritea,1,MPI_INTEGER         ,0,MPI_COMM_WORLD,ierr)
-      call MPI_BCAST(nwritemv,1,MPI_INTEGER         ,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(nwriteh ,1,MPI_INTEGER         ,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(nrst   ,1,MPI_INTEGER         ,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(nstatout,1,MPI_INTEGER         ,0,MPI_COMM_WORLD,ierr)
@@ -1176,15 +1181,12 @@
       call MPI_BCAST(ycenter,1,MPI_REAL            ,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(umove  ,1,MPI_REAL            ,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(vmove  ,1,MPI_REAL            ,0,MPI_COMM_WORLD,ierr)
-      call MPI_BCAST(umovesfc,1,MPI_REAL            ,0,MPI_COMM_WORLD,ierr)
-      call MPI_BCAST(vmovesfc,1,MPI_REAL            ,0,MPI_COMM_WORLD,ierr)
-      call MPI_BCAST(umovem1,1,MPI_REAL            ,0,MPI_COMM_WORLD,ierr)
-      call MPI_BCAST(vmovem1,1,MPI_REAL            ,0,MPI_COMM_WORLD,ierr)
-      call MPI_BCAST(umovem2,1,MPI_REAL            ,0,MPI_COMM_WORLD,ierr)
-      call MPI_BCAST(vmovem2,1,MPI_REAL            ,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(X_kal,4,MPI_DOUBLE_PRECISION  ,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(X_lqg,4,MPI_DOUBLE_PRECISION  ,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(P_kal,16,MPI_REAL             ,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(autotrans_step,1,MPI_INTEGER  ,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(domainlocx  ,1,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(domainlocy  ,1,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,ierr)
-      call MPI_BCAST(adaptmovetim,1,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(cflmax ,1,MPI_REAL            ,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(mtime  ,1,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(stattim,1,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,ierr)
@@ -3403,7 +3405,7 @@
 
     call readinfo(in_file,myid,oorecs,oorecu,oorecv,oorecw,'  u0:')
     if( in_file.eq.in_file_yes )then
-    IF( do_lsnudge .or. do_adapt_move )THEN
+    IF( do_lsnudge .or. automove.ne.0 )THEN
       call  readr(ni+1,nj,1,nk,nx+1,ny,u0(ib,jb,1),'u0      ',     &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecu,ufile,   &
                   ncid,time_index,restart_read_format,restart_read_filetype,myi1p,myi2p,myj1p,myj2p, &
@@ -3422,7 +3424,7 @@
 
     call readinfo(in_file,myid,oorecs,oorecu,oorecv,oorecw,'  v0:')
     if( in_file.eq.in_file_yes )then
-    IF( do_lsnudge .or. do_adapt_move )THEN
+    IF( do_lsnudge .or. automove.ne.0 )THEN
       call  readr(ni,nj+1,1,nk,nx,ny+1,v0(ib,jb,1),'v0      ',     &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecv,vfile,   &
                   ncid,time_index,restart_read_format,restart_read_filetype,myi1p,myi2p,myj1p,myj2p, &
@@ -3537,12 +3539,9 @@
       if( dohifrq )then
       if(dowr) write(outfile,*) '   nwriteh = ',nwriteh
       endif
-      if( do_adapt_move )then
-      if(dowr) write(outfile,*) '   nwritemv      = ',nwritemv
-      if(dowr) write(outfile,*) '   mvrec         = ',mvrec
+      if( imove.eq.1 )then
       if(dowr) write(outfile,*) '   umove         = ',umove
       if(dowr) write(outfile,*) '   vmove         = ',vmove
-      if(dowr) write(outfile,*) '   adaptmovetime = ',adaptmovetim
       endif
       if(dowr) write(outfile,*)
       if(dowr) write(outfile,*) '   mass1 = ',mass1

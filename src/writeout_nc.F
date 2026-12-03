@@ -5,7 +5,7 @@
   private
   public :: netcdf_prelim
 #ifdef NETCDF
-  public :: restart_prelim,writestat_nc,writepdata_nc,writehifrq_nc,writediag_nc,writeazim_nc,writecenter_nc,writemove_nc,disp_err
+  public :: restart_prelim,writestat_nc,writepdata_nc,writehifrq_nc,writediag_nc,writeazim_nc,writecenter_nc,disp_err
 #endif
 
   CONTAINS
@@ -28,6 +28,7 @@
                                dumz,dumx,dumy)
       use input
       use constants
+      use autotrans_module, only : X_kal,P_kal,X_lqg
 #ifdef NETCDF
       use netcdf
 #endif
@@ -305,6 +306,51 @@
       call disp_err( nf90_put_att(ncid,varid,"units","m/s") , .true. )
 
     endif
+
+    IF( (imove.eq.1).and.(automove.ne.0) )THEN  ! LQG storm-centering state (autotrans.F)
+      call disp_err( nf90_def_var(ncid,"X_kal11",nf90_double,(/timeid/),varid) , .true. )
+      call disp_err( nf90_put_att(ncid,varid,"long_name","Kalman estimate of storm u-position") , .true. )
+      call disp_err( nf90_put_att(ncid,varid,"units","meters") , .true. )
+      call disp_err( nf90_def_var(ncid,"X_kal21",nf90_double,(/timeid/),varid) , .true. )
+      call disp_err( nf90_put_att(ncid,varid,"long_name","Kalman estimate of storm v-position") , .true. )
+      call disp_err( nf90_put_att(ncid,varid,"units","meters") , .true. )
+      call disp_err( nf90_def_var(ncid,"X_kal31",nf90_double,(/timeid/),varid) , .true. )
+      call disp_err( nf90_put_att(ncid,varid,"long_name","Kalman estimate of storm u-motion") , .true. )
+      call disp_err( nf90_put_att(ncid,varid,"units","meters per second") , .true. )
+      call disp_err( nf90_def_var(ncid,"X_kal41",nf90_double,(/timeid/),varid) , .true. )
+      call disp_err( nf90_put_att(ncid,varid,"long_name","Kalman estimate of storm v-motion") , .true. )
+      call disp_err( nf90_put_att(ncid,varid,"units","meters per second") , .true. )
+
+      call disp_err( nf90_def_var(ncid,"X_lqg11",nf90_double,(/timeid/),varid) , .true. )
+      call disp_err( nf90_put_att(ncid,varid,"long_name","LQG estimate of storm u-position") , .true. )
+      call disp_err( nf90_put_att(ncid,varid,"units","meters") , .true. )
+      call disp_err( nf90_def_var(ncid,"X_lqg21",nf90_double,(/timeid/),varid) , .true. )
+      call disp_err( nf90_put_att(ncid,varid,"long_name","LQG estimate of storm v-position") , .true. )
+      call disp_err( nf90_put_att(ncid,varid,"units","meters") , .true. )
+      call disp_err( nf90_def_var(ncid,"X_lqg31",nf90_double,(/timeid/),varid) , .true. )
+      call disp_err( nf90_put_att(ncid,varid,"long_name","LQG estimate of storm u-motion") , .true. )
+      call disp_err( nf90_put_att(ncid,varid,"units","meters per second") , .true. )
+      call disp_err( nf90_def_var(ncid,"X_lqg41",nf90_double,(/timeid/),varid) , .true. )
+      call disp_err( nf90_put_att(ncid,varid,"long_name","LQG estimate of storm v-motion") , .true. )
+      call disp_err( nf90_put_att(ncid,varid,"units","meters per second") , .true. )
+
+      call disp_err( nf90_def_var(ncid,"P_kal11",nf90_float,(/timeid/),varid) , .true. )
+      call disp_err( nf90_def_var(ncid,"P_kal12",nf90_float,(/timeid/),varid) , .true. )
+      call disp_err( nf90_def_var(ncid,"P_kal13",nf90_float,(/timeid/),varid) , .true. )
+      call disp_err( nf90_def_var(ncid,"P_kal14",nf90_float,(/timeid/),varid) , .true. )
+      call disp_err( nf90_def_var(ncid,"P_kal21",nf90_float,(/timeid/),varid) , .true. )
+      call disp_err( nf90_def_var(ncid,"P_kal22",nf90_float,(/timeid/),varid) , .true. )
+      call disp_err( nf90_def_var(ncid,"P_kal23",nf90_float,(/timeid/),varid) , .true. )
+      call disp_err( nf90_def_var(ncid,"P_kal24",nf90_float,(/timeid/),varid) , .true. )
+      call disp_err( nf90_def_var(ncid,"P_kal31",nf90_float,(/timeid/),varid) , .true. )
+      call disp_err( nf90_def_var(ncid,"P_kal32",nf90_float,(/timeid/),varid) , .true. )
+      call disp_err( nf90_def_var(ncid,"P_kal33",nf90_float,(/timeid/),varid) , .true. )
+      call disp_err( nf90_def_var(ncid,"P_kal34",nf90_float,(/timeid/),varid) , .true. )
+      call disp_err( nf90_def_var(ncid,"P_kal41",nf90_float,(/timeid/),varid) , .true. )
+      call disp_err( nf90_def_var(ncid,"P_kal42",nf90_float,(/timeid/),varid) , .true. )
+      call disp_err( nf90_def_var(ncid,"P_kal43",nf90_float,(/timeid/),varid) , .true. )
+      call disp_err( nf90_def_var(ncid,"P_kal44",nf90_float,(/timeid/),varid) , .true. )
+    ENDIF
 
 !--------------------------------------------------------
 !  Just to be sure:
@@ -589,6 +635,58 @@
 
     endif
 
+    IF( (imove.eq.1).and.(automove.ne.0) )THEN  ! LQG storm-centering state (autotrans.F)
+      call disp_err( nf90_inq_varid(ncid,'X_kal11',varid) , .true. )
+      call disp_err( nf90_put_var(ncid,varid,X_kal(1,1),(/time_index/)) , .true.)
+      call disp_err( nf90_inq_varid(ncid,'X_kal21',varid) , .true. )
+      call disp_err( nf90_put_var(ncid,varid,X_kal(2,1),(/time_index/)) , .true.)
+      call disp_err( nf90_inq_varid(ncid,'X_kal31',varid) , .true. )
+      call disp_err( nf90_put_var(ncid,varid,X_kal(3,1),(/time_index/)) , .true.)
+      call disp_err( nf90_inq_varid(ncid,'X_kal41',varid) , .true. )
+      call disp_err( nf90_put_var(ncid,varid,X_kal(4,1),(/time_index/)) , .true.)
+      call disp_err( nf90_inq_varid(ncid,'X_lqg11',varid) , .true. )
+      call disp_err( nf90_put_var(ncid,varid,X_lqg(1,1),(/time_index/)) , .true.)
+      call disp_err( nf90_inq_varid(ncid,'X_lqg21',varid) , .true. )
+      call disp_err( nf90_put_var(ncid,varid,X_lqg(2,1),(/time_index/)) , .true.)
+      call disp_err( nf90_inq_varid(ncid,'X_lqg31',varid) , .true. )
+      call disp_err( nf90_put_var(ncid,varid,X_lqg(3,1),(/time_index/)) , .true.)
+      call disp_err( nf90_inq_varid(ncid,'X_lqg41',varid) , .true. )
+      call disp_err( nf90_put_var(ncid,varid,X_lqg(4,1),(/time_index/)) , .true.)
+
+      call disp_err( nf90_inq_varid(ncid,'P_kal11',varid) , .true. )
+      call disp_err( nf90_put_var(ncid,varid,P_kal(1,1),(/time_index/)) , .true.)
+      call disp_err( nf90_inq_varid(ncid,'P_kal12',varid) , .true. )
+      call disp_err( nf90_put_var(ncid,varid,P_kal(1,2),(/time_index/)) , .true.)
+      call disp_err( nf90_inq_varid(ncid,'P_kal13',varid) , .true. )
+      call disp_err( nf90_put_var(ncid,varid,P_kal(1,3),(/time_index/)) , .true.)
+      call disp_err( nf90_inq_varid(ncid,'P_kal14',varid) , .true. )
+      call disp_err( nf90_put_var(ncid,varid,P_kal(1,4),(/time_index/)) , .true.)
+      call disp_err( nf90_inq_varid(ncid,'P_kal21',varid) , .true. )
+      call disp_err( nf90_put_var(ncid,varid,P_kal(2,1),(/time_index/)) , .true.)
+      call disp_err( nf90_inq_varid(ncid,'P_kal22',varid) , .true. )
+      call disp_err( nf90_put_var(ncid,varid,P_kal(2,2),(/time_index/)) , .true.)
+      call disp_err( nf90_inq_varid(ncid,'P_kal23',varid) , .true. )
+      call disp_err( nf90_put_var(ncid,varid,P_kal(2,3),(/time_index/)) , .true.)
+      call disp_err( nf90_inq_varid(ncid,'P_kal24',varid) , .true. )
+      call disp_err( nf90_put_var(ncid,varid,P_kal(2,4),(/time_index/)) , .true.)
+      call disp_err( nf90_inq_varid(ncid,'P_kal31',varid) , .true. )
+      call disp_err( nf90_put_var(ncid,varid,P_kal(3,1),(/time_index/)) , .true.)
+      call disp_err( nf90_inq_varid(ncid,'P_kal32',varid) , .true. )
+      call disp_err( nf90_put_var(ncid,varid,P_kal(3,2),(/time_index/)) , .true.)
+      call disp_err( nf90_inq_varid(ncid,'P_kal33',varid) , .true. )
+      call disp_err( nf90_put_var(ncid,varid,P_kal(3,3),(/time_index/)) , .true.)
+      call disp_err( nf90_inq_varid(ncid,'P_kal34',varid) , .true. )
+      call disp_err( nf90_put_var(ncid,varid,P_kal(3,4),(/time_index/)) , .true.)
+      call disp_err( nf90_inq_varid(ncid,'P_kal41',varid) , .true. )
+      call disp_err( nf90_put_var(ncid,varid,P_kal(4,1),(/time_index/)) , .true.)
+      call disp_err( nf90_inq_varid(ncid,'P_kal42',varid) , .true. )
+      call disp_err( nf90_put_var(ncid,varid,P_kal(4,2),(/time_index/)) , .true.)
+      call disp_err( nf90_inq_varid(ncid,'P_kal43',varid) , .true. )
+      call disp_err( nf90_put_var(ncid,varid,P_kal(4,3),(/time_index/)) , .true.)
+      call disp_err( nf90_inq_varid(ncid,'P_kal44',varid) , .true. )
+      call disp_err( nf90_put_var(ncid,varid,P_kal(4,4),(/time_index/)) , .true.)
+    ENDIF
+
 #endif
 
       if( myid.eq.0 ) print *,'  Leaving netcdf_prelim '
@@ -797,11 +895,9 @@
       call disp_err( nf90_def_var(ncid,"trecw"   ,nf90_int,(/timeid/),varid) , .true. )
       call disp_err( nf90_def_var(ncid,"arecs"   ,nf90_int,(/timeid/),varid) , .true. )
       call disp_err( nf90_def_var(ncid,"arecw"   ,nf90_int,(/timeid/),varid) , .true. )
-      call disp_err( nf90_def_var(ncid,"mvrec"   ,nf90_int,(/timeid/),varid) , .true. )
       call disp_err( nf90_def_var(ncid,"nwrite"  ,nf90_int,(/timeid/),varid) , .true. )
       call disp_err( nf90_def_var(ncid,"nwritet" ,nf90_int,(/timeid/),varid) , .true. )
       call disp_err( nf90_def_var(ncid,"nwritea" ,nf90_int,(/timeid/),varid) , .true. )
-      call disp_err( nf90_def_var(ncid,"nwritemv",nf90_int,(/timeid/),varid) , .true. )
       call disp_err( nf90_def_var(ncid,"nwriteh" ,nf90_int,(/timeid/),varid) , .true. )
       call disp_err( nf90_def_var(ncid,"nrst"    ,nf90_int,(/timeid/),varid) , .true. )
       call disp_err( nf90_def_var(ncid,"nstatout",nf90_int,(/timeid/),varid) , .true. )
@@ -825,14 +921,9 @@
       call disp_err( nf90_def_var(ncid,"ycenter" ,nf90_float,(/timeid/),varid) , .true. )
 
       call disp_err( nf90_def_var(ncid,"umove"  ,nf90_float,(/timeid/),varid) , .true. )
-      call disp_err( nf90_def_var(ncid,"umovem1",nf90_float,(/timeid/),varid) , .true. )
-      call disp_err( nf90_def_var(ncid,"umovem2",nf90_float,(/timeid/),varid) , .true. )
       call disp_err( nf90_def_var(ncid,"vmove"  ,nf90_float,(/timeid/),varid) , .true. )
-      call disp_err( nf90_def_var(ncid,"vmovem1",nf90_float,(/timeid/),varid) , .true. )
-      call disp_err( nf90_def_var(ncid,"vmovem2",nf90_float,(/timeid/),varid) , .true. )
       call disp_err( nf90_def_var(ncid,"domainlocx"   ,nf90_double,(/timeid/),varid) , .true. )
       call disp_err( nf90_def_var(ncid,"domainlocy"   ,nf90_double,(/timeid/),varid) , .true. )
-      call disp_err( nf90_def_var(ncid,"adaptmovetim" ,nf90_double,(/timeid/),varid) , .true. )
 
       call disp_err( nf90_def_var(ncid,"cflmax"  ,nf90_float,(/timeid/),varid) , .true. )
       call disp_err( nf90_put_att(ncid,varid,"long_name","max Courant number from previous timestep") , .true. )
@@ -1388,10 +1479,10 @@
       call disp_err( nf90_put_att(ncid,varid,"long_name","potential temperature") , .true. )
       call disp_err( nf90_put_att(ncid,varid,"units","K") , .true. )
     ENDIF
-    IF( restart_file_u0 .or. do_lsnudge .or. do_adapt_move )THEN
+    IF( restart_file_u0 .or. do_lsnudge )THEN
       call disp_err( nf90_def_var(ncid,"u0"   ,nf90_float,(/niid,njid,nkid,timeid/),varid) , .true. )
     ENDIF
-    IF( restart_file_v0 .or. do_lsnudge .or. do_adapt_move )THEN
+    IF( restart_file_v0 .or. do_lsnudge )THEN
       call disp_err( nf90_def_var(ncid,"v0"   ,nf90_float,(/niid,njid,nkid,timeid/),varid) , .true. )
     ENDIF
     IF( restart_file_dbz )THEN
@@ -2558,175 +2649,6 @@
 !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 
 
-      subroutine writemove_nc(nwritemv,ncid,mtime,icenter,jcenter,xcenter,ycenter,umovex,vmovex)
-      use input
-      use netcdf
-      use constants , only : grads_undef
-      implicit none
-
-      integer, intent(in) :: nwritemv
-      integer, intent(inout) :: ncid
-      double precision, intent(in) :: mtime
-      integer, intent(in) :: icenter,jcenter
-      real,    intent(in) :: xcenter,ycenter,umovex,vmovex
-
-      integer :: i,j,k,n,xhid,yhid,zhid,zfid,timeid,status,dimid,varid,time_index
-      integer :: tfile,num_write
-      logical :: allinfo
-      real :: actual_time
-      integer, dimension(1,1,1,1) :: ivar
-      real,    dimension(1,1,1,1) :: rvar
-
-        do i=1,maxstring
-          string(i:i) = ' '
-        enddo
-
-        if( nconfig.eq.1 )then
-          string = 'cm1out_move.nc'
-        else
-          string = 'cm1out_move.XX.nc'
-          write(string(13:14),401) nconfig
-401       format(i2.2)
-        endif
-        print *,'  string = ',string
-
-        allinfo = .false.
-        IF(nwritemv.eq.1) allinfo=.true.
-        num_write = nwritemv
-
-        ncid = 1
-
-        IF( nwritemv.ne.1 )THEN
-          !   Try to open file.
-          !   If error, set num_write to 1 and write all info.
-          status = nf90_open( path=string , mode=nf90_write , ncid=ncid )
-          if( status.eq.nf90_noerr )then
-            ! no error, file exists.  Get number of time levels in file:
-            call disp_err( nf90_inq_dimid(ncid,'time',timeid) , .true. )
-            call disp_err( nf90_inquire_dimension(ncid=ncid,dimid=timeid,len=tfile), .true. )
-            if( (tfile+1).lt.num_write )then
-              if(myid.eq.0) print *,'  tfile,num_write = ',tfile,num_write
-              num_write = tfile+1
-            endif
-          else
-            ! if error opening file, then write all info:
-            if(myid.eq.0) print *,'  status = ',status
-            allinfo = .true.
-            num_write = 1
-          endif
-        ENDIF
-
-        time_index = num_write
-
-        print *,'  allinfo,time_index = ',allinfo,time_index
-
-    ifallinfo:  &
-    IF(allinfo)THEN
-
-#ifdef NCFPLUS
-        call disp_err( nf90_create( path=string , cmode=IOR(nf90_netcdf4, nf90_classic_model) , ncid=ncid ) , .true. )
-#else
-        call disp_err( nf90_create(path=string,cmode=0,ncid=ncid) , .true. )
-#endif
-
-        call disp_err( nf90_def_dim(ncid,"xh",1,xhid) , .true. )
-        call disp_err( nf90_def_dim(ncid,"yh",1,yhid) , .true. )
-        call disp_err( nf90_def_dim(ncid,"zh",1,zhid) , .true. )
-        call disp_err( nf90_def_dim(ncid,'time',nf90_unlimited,timeid) , .true. )
-
-        call disp_err( nf90_def_var(ncid,"xh",nf90_float,(/xhid/),varid) , .true. )
-        call disp_err( nf90_put_att(ncid,varid,"long_name","west-east location") , .true. )
-        call disp_err( nf90_put_att(ncid,varid,"units","degree_east") , .true. )
-        call disp_err( nf90_put_att(ncid,varid,"axis","X") , .true. )
-
-        call disp_err( nf90_def_var(ncid,"yh",nf90_float,(/yhid/),varid) , .true. )
-        call disp_err( nf90_put_att(ncid,varid,"long_name","south-north location") , .true. )
-        call disp_err( nf90_put_att(ncid,varid,"units","degree_north") , .true. )
-        call disp_err( nf90_put_att(ncid,varid,"axis","Y") , .true. )
-
-        call disp_err( nf90_def_var(ncid,"zh",nf90_float,(/zhid/),varid) , .true. )
-        call disp_err( nf90_put_att(ncid,varid,"long_name","height of scalar levels") , .true. )
-        call disp_err( nf90_put_att(ncid,varid,"units","m") , .true. )
-        call disp_err( nf90_put_att(ncid,varid,"axis","Z") , .true. )
-
-        call disp_err( nf90_def_var(ncid,"time",nf90_float,(/timeid/),varid) , .true. )
-        call disp_err( nf90_put_att(ncid,varid,"long_name","time") , .true. )
-        call disp_err( nf90_put_att(ncid,varid,"units","seconds") , .true. )
-        call disp_err( nf90_put_att(ncid,varid,"axis","T") , .true. )
-
-        call disp_err( nf90_def_var(ncid,"icenter",nf90_int,(/xhid,yhid,zhid,timeid/),varid) , .true. )
-        call disp_err( nf90_put_att(ncid,varid,"long_name","i value of center grid point"), .true. )
-        call disp_err( nf90_put_att(ncid,varid,"units","unitless") , .true. )
-
-        call disp_err( nf90_def_var(ncid,"jcenter",nf90_int,(/xhid,yhid,zhid,timeid/),varid) , .true. )
-        call disp_err( nf90_put_att(ncid,varid,"long_name","j value of center grid point"), .true. )
-        call disp_err( nf90_put_att(ncid,varid,"units","unitless") , .true. )
-
-        call disp_err( nf90_def_var(ncid,"xcenter",nf90_float,(/xhid,yhid,zhid,timeid/),varid) , .true. )
-        call disp_err( nf90_put_att(ncid,varid,"long_name","x value of center grid point"), .true. )
-        call disp_err( nf90_put_att(ncid,varid,"units","m") , .true. )
-
-        call disp_err( nf90_def_var(ncid,"ycenter",nf90_float,(/xhid,yhid,zhid,timeid/),varid) , .true. )
-        call disp_err( nf90_put_att(ncid,varid,"long_name","y value of center grid point"), .true. )
-        call disp_err( nf90_put_att(ncid,varid,"units","m") , .true. )
-
-        call disp_err( nf90_def_var(ncid,"umove",nf90_float,(/xhid,yhid,zhid,timeid/),varid) , .true. )
-        call disp_err( nf90_put_att(ncid,varid,"long_name","umove"), .true. )
-        call disp_err( nf90_put_att(ncid,varid,"units","m/s") , .true. )
-
-        call disp_err( nf90_def_var(ncid,"vmove",nf90_float,(/xhid,yhid,zhid,timeid/),varid) , .true. )
-        call disp_err( nf90_put_att(ncid,varid,"long_name","vmove"), .true. )
-        call disp_err( nf90_put_att(ncid,varid,"units","m/s") , .true. )
-
-        call disp_err( nf90_put_att(ncid,NF90_GLOBAL,'CM1 version',trim(cm1version)) , .true. )
-
-        call disp_err( nf90_put_att(ncid, NF90_GLOBAL, 'Conventions','CF-1.7') , .true. )
-        call disp_err( nf90_put_att(ncid,nf90_global,"missing_value",grads_undef) , .true. )
-
-        call disp_err( nf90_enddef(ncid) , .true. )
-
-        call disp_err( nf90_inq_varid(ncid,'xh',varid) , .true. )
-        call disp_err( nf90_put_var(ncid,varid,0.0) , .true. )
-
-        call disp_err( nf90_inq_varid(ncid,'yh',varid) , .true. )
-        call disp_err( nf90_put_var(ncid,varid,0.0) , .true. )
-
-        call disp_err( nf90_inq_varid(ncid,'zh',varid) , .true. )
-        call disp_err( nf90_put_var(ncid,varid,0.0) , .true. )
-
-    ENDIF  ifallinfo
-
-        actual_time = mtime
-        call disp_err( nf90_inq_varid(ncid,'time',varid) , .true. )
-        call disp_err( nf90_put_var(ncid,varid,actual_time,(/time_index/)) , .true. )
-
-        call disp_err( nf90_inq_varid(ncid,"icenter",varid) , .true. )
-        ivar(1,1,1,1) = icenter
-        call disp_err( nf90_put_var(ncid,varid,ivar,(/1,1,1,time_index/),(/1,1,1,1/)) , .true. )
-
-        call disp_err( nf90_inq_varid(ncid,"jcenter",varid) , .true. )
-        ivar(1,1,1,1) = jcenter
-        call disp_err( nf90_put_var(ncid,varid,ivar,(/1,1,1,time_index/),(/1,1,1,1/)) , .true. )
-
-        call disp_err( nf90_inq_varid(ncid,"xcenter",varid) , .true. )
-        rvar(1,1,1,1) = xcenter
-        call disp_err( nf90_put_var(ncid,varid,rvar,(/1,1,1,time_index/),(/1,1,1,1/)) , .true. )
-
-        call disp_err( nf90_inq_varid(ncid,"ycenter",varid) , .true. )
-        rvar(1,1,1,1) = ycenter
-        call disp_err( nf90_put_var(ncid,varid,rvar,(/1,1,1,time_index/),(/1,1,1,1/)) , .true. )
-
-        call disp_err( nf90_inq_varid(ncid,"umove",varid) , .true. )
-        rvar(1,1,1,1) = umovex
-        call disp_err( nf90_put_var(ncid,varid,rvar,(/1,1,1,time_index/),(/1,1,1,1/)) , .true. )
-
-        call disp_err( nf90_inq_varid(ncid,"vmove",varid) , .true. )
-        rvar(1,1,1,1) = vmovex
-        call disp_err( nf90_put_var(ncid,varid,rvar,(/1,1,1,time_index/),(/1,1,1,1/)) , .true. )
-
-        call disp_err( nf90_close(ncid) , .true. )
-
-      end subroutine writemove_nc
 
 !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc

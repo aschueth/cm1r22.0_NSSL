@@ -681,24 +681,8 @@
           if( betaplane.eq.0 )then
             ! f plane:
 
-          if( testcase.eq.17 )then
-            ! account for rotation of "Fiedler chamber" tornado test case
-
-            !$omp parallel do default(shared)  &
-            !$omp private(i,j,k)
-            do k=1,nk
-            do j=1,nj+1
-            do i=1,ni+1
-              uten(i,j,k)=uten(i,j,k)+fcor*( 0.25*( (v3d(i  ,j,k)+v3d(i  ,j+1,k)) &
-                                                   +(v3d(i-1,j,k)+v3d(i-1,j+1,k)) )  )
-              vten(i,j,k)=vten(i,j,k)-fcor*( 0.25*( (u3d(i,j  ,k)+u3d(i+1,j  ,k)) &
-                                                   +(u3d(i,j-1,k)+u3d(i+1,j-1,k)) )  )
-            enddo
-            enddo
-            enddo
-
-          else
-            ! f plane for all other cases
+            ! (also testcase=17, the "Fiedler chamber" tornado case:  fcor is its
+            ! rotation rate;  with imove=1 the domain moves as in any other case)
 
             !$omp parallel do default(shared)  &
             !$omp private(i,j,k)
@@ -713,7 +697,6 @@
             enddo
             enddo
 
-          endif
 
           elseif( betaplane.eq.1 )then
             ! beta plane

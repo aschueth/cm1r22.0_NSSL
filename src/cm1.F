@@ -41,13 +41,14 @@
       use radiation_module, only : radiation_driver
       use radtrns3d_module, only : nrad2d,n2d_radiat,n3d_radiat
       use domaindiag_module, only : domaindiag
-      use azimavg_module, only : azimavg,getrangle,getpsmth,getpcent,update_adapt_move
+      use azimavg_module, only : azimavg,getrangle
       use hifrq_module, only : writeout_hifrq
       use parcel_module, only : setup_parcel_vars,parcel_interp,parcel_write
       use init_physics_module, only : init_physics
       use init_surface_module, only : init_surface
       use nest_module, only : nest_write_step,nest_read_init,nest_ic,nest_ic2,nest_need,nest_fill_all
       use ext_module, only : ext_init,ext_write
+      use autotrans_module, only : autotrans,restarted_autotrans
       use ib_module, only : ibib,ieib,jbib,jeib,kbib,keib,kmaxib, &
                             ib_flx_init,init_immersed_boundaries
       use eddy_recycle, only : irecywe,irecysn,jrecywe,jrecysn,krecy,nrecy,do_recycle
@@ -288,8 +289,6 @@
       real :: xcenter,ycenter
       double precision :: domainlocx,domainlocy
 
-      double precision :: adaptmovetim
-      integer :: mvrec,nwritemv
 
       integer :: ntot
       double precision :: rtot,rdenom
@@ -444,7 +443,6 @@
       cmpr_output = .false.
       dohifrq = .false.
       iusetke = .false.
-      do_adapt_move = .false.
       do_recycle = .false.
       cuparam = 0
       nssl_3moment = .false.
@@ -474,9 +472,6 @@
       noutcheck = .false.
       nconfig = 1
 
-      adaptmovetim = 0.0
-      nwritemv = 1
-      mvrec = 1
 
       idoles = .false.
       idopbl = .false.
@@ -2632,6 +2627,7 @@
           time_rstread = mytime()
         endif
 
+        restarted_autotrans = .true.   ! LQG storm-centering (autotrans.F)
         call     restart_read(nstep,srec,sirec,urec,vrec,wrec,nrec,mrec,prec,      &
                               trecs,trecw,arecs,arecw,                             &
                               nwrite,nwritet,nwritea,nwriteh,nrst,nstatout,        &
@@ -2661,7 +2657,7 @@
                               qpten,qtten,qvten,qcten,pta,pdata,ploc,ppx,phi1,phi2, &
                               pbl3d,pbl2d,pbl2dint, &
                               thpten,qvpten,qcpten,qipten,upten,vpten,qnipten,qncpten, &
-                              icenter,jcenter,xcenter,ycenter,domainlocx,domainlocy,adaptmovetim,mvrec,nwritemv,ug,vg, &
+                              icenter,jcenter,xcenter,ycenter,domainlocx,domainlocy,ug,vg, &
                               gamk,kmw,ufw,vfw,u1b,v1b,                                &
                               ntavg,rtavg,tavg,timavg,sfctavg,sfctimavg,               &
                               dum1,dum2,dat1,dat2,dat3,reqt,myi1p,myi2p,myj1p,myj2p,restarted,restart_prcl,  &
@@ -3297,16 +3293,6 @@
 !!!      if(dowr) write(outfile,*)
 
 
-      if( testcase.eq.17 )then
-        ! only surface is moved for testcase=17
-        umove = 0.0
-        vmove = 0.0
-        imove = imovesave
-        umovesfc = umovesave
-        vmovesfc = vmovesave
-      endif
-
-
       !  Prepare for I/O:
 
       cmpr_output = .true.
@@ -3329,7 +3315,7 @@
       noutparcel = prcl_out
 
 
-      if( axisymm.eq.0 .and. doazimavg .or. do_adapt_move )  &
+      if( axisymm.eq.0 .and. doazimavg )  &
       call       getrangle(xh,yh,xcenter,ycenter,cir,crr,cangle,icrs,crref,xhref,xfref)
 
 
@@ -3458,8 +3444,6 @@
         nwritea = 1
         arecs = 1
         arecw = 1
-        nwritemv = 1
-        mvrec = 1
         writeit = .true.
 
         if( doazimavg )then
@@ -3990,63 +3974,22 @@
 
 
       !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
-      !cc   Identify center of TC  ccccccccccccccccccccccccccccccccccccccccccc
+      !cc   LQG storm-centering (autotrans.F)  ccccccccccccccccccccccccccccccc
       !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 
-
-      IF( axisymm.eq.0 .and. ( doazimavg .or. do_adapt_move ) )THEN
-        IF( do_adapt_move .and. mtime.ge.adaptmovetim )THEN
-        IF( dowriteout .or. dohifrqwrite .or. doazimwrite )THEN
-        if( nstep.ge.1 )then
-
-          if( .not. restarted )then
-            if(myid.eq.0) print *,'  finding TC center, mtime = ',mtime
-            call getpsmth(xh,yh,sigma,pp3d,dum1,xfref,yfref,icenter,jcenter,xcenter,ycenter,psmth)
-            call getpcent(xh,yh,xfref,yfref,dum1,icenter,jcenter,xcenter,ycenter,psmth)
-          endif
-
-          if(myid.eq.0) print *,'  calling getrangle: '
-          if(myid.eq.0) print *,'    icenter,jcenter = ',icenter,jcenter
-          if(myid.eq.0) print *,'    xcenter,ycenter = ',xcenter,ycenter
-          call   getrangle(xh,yh,xcenter,ycenter,cir,crr,cangle,icrs,crref,xhref,xfref)
-
-          if(timestats.ge.1) time_misc=time_misc+mytime()
-        endif
-        ENDIF
-        ENDIF
+        ! update umove,vmove (and the winds relative to the domain) after the
+        ! step is complete:  solve3 has finished the halo exchanges, so the
+        ! uniform wind shift applies to the interior and halo points alike
+      IF( dosolve .and. imove.eq.1 .and. automove.ne.0 )THEN
+        call autotrans(th3d,uf,vf,xh,yh,zh,zf,                        &
+                       ug,vg,u0,ua,u3d,v0,va,v3d,wa,pp3d,             &
+                       dum2,dum5,dum6,zs,rgzu,rgzv,rds,sigma,         &
+                       rdsf,sigmaf,dat1,dat2,dat3,reqt,               &
+                       xfref,yfref,dt,mtime,nstep)
+        if(timestats.ge.1) time_misc=time_misc+mytime()
       ENDIF
 
 
-      !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
-      !cc   Adaptive domain-moving option for TCs  ccccccccccccccccccccccccccc
-      !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
-
-        ! Experimental (seems to work well, though)
-        !
-        ! Uses a smoothed field of pressure at the lowest model level to determine
-        ! the position of a TC.
-
-      IF( do_adapt_move )THEN
-
-        IF( mtime.ge.(adaptmovetim-dtfrac*dbldt) )then
-
-          if(myid.eq.0) print *,'  calling update_adapt_move '
-          call   update_adapt_move(nstep,mtime,xh,yh,xfref,yfref,ug,vg,psmth,     &
-                                   dum1,pp3d,u0,ua,u3d,v0,va,v3d,mvrec,nwritemv,  &
-                                   icenter,jcenter,xcenter,ycenter,               &
-                                   domainlocx,domainlocy)
-          if(myid.eq.0) print *,'    umove,vmove = ',umove,vmove
-
-          nwritemv = nwritemv+1
-          adaptmovetim = adaptmovetim + adapt_move_frq
-
-          if(timestats.ge.1) time_misc=time_misc+mytime()
-        ENDIF
-
-        if( restarted .and. myid.eq.0 ) print *,'  On restart: '
-        if( restarted .and. myid.eq.0 ) print *,'    umove,vmove = ',umove,vmove
-
-      ENDIF
 
 
       !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
@@ -4684,7 +4627,7 @@
                                tdiag,qdiag,phi1,phi2,                               &
                                pbl3d,pbl2d,pbl2dint, &
                                thpten,qvpten,qcpten,qipten,upten,vpten,qnipten,qncpten, &
-                               icenter,jcenter,xcenter,ycenter,domainlocx,domainlocy,adaptmovetim,mvrec,nwritemv,ug,vg, &
+                               icenter,jcenter,xcenter,ycenter,domainlocx,domainlocy,ug,vg, &
                                gamk,kmw,ufw,vfw,u1b,v1b,                                &
                                ntavg,rtavg,tavg,timavg,sfctavg,sfctimavg,               &
                                dum1,dat1,dat2,dat3,reqt,myi1p,myi2p,myj1p,myj2p,confignum)
@@ -4853,8 +4796,6 @@
           nwritea = 1
           arecs = 1
           arecw = 1
-          nwritemv = 1
-          mvrec = 1
         endif
 
         noutcheck = .false.
