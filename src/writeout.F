@@ -1,11 +1,13 @@
   MODULE writeout_module
 
+  use zarr_output, only : zarr_on,zarr_prelim,zarr_put,zarr_finish
   implicit none
 
   private
   public :: writeout
 
   integer :: nout
+  integer :: wfmt     ! format of these files:  output_format, or 3 for zarr (zarr_output.F)
   logical :: opens,openu,openv,openw,openx,openy,openz,dointerp
   integer, parameter :: varmax = 10000
 
@@ -231,6 +233,9 @@
 
       levs_output = maxk
 
+      wfmt = output_format
+      if( zarr_on ) wfmt = 3
+
 211   format(i1.1)
 212   format(i2.2)
 213   format(i3.3)
@@ -277,7 +282,7 @@
 
 !-----------------------------------------------------------------------
 
-      if( output_format.eq.1 .and. writeit )then
+      if( wfmt.eq.1 .and. writeit )then
 
         ! write metadata:
         call     write_grads_metadata(nwrite,mrec,nstep,mtime,dt,adt,ndt,domainlocx,domainlocy)
@@ -317,7 +322,7 @@
 !cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 
     nmax = 1
-    if( output_format.eq.2 .and. writeit ) nmax = 2
+    if( wfmt.ge.2 .and. writeit ) nmax = 2
 
 
     bigloop:  &
@@ -332,7 +337,7 @@
       endif
 
 #ifdef NETCDF
-      IF( output_format.eq.2 .and. writeit )THEN
+      IF( wfmt.eq.2 .and. writeit )THEN
       IF( nloop.eq.2 )THEN
         ! netcdf stuff:
         if( output_filetype.eq.3 .or. myid.eq.0 )then
@@ -348,6 +353,12 @@
       ENDIF
       ENDIF
 #endif
+
+      IF( wfmt.eq.3 .and. writeit .and. nloop.eq.2 )THEN
+        ! zarr:  variable list is known from the first pass
+        call zarr_prelim(fnum,nwrite,rtime,n_out,name_output,desc_output,unit_output,  &
+                         grid_output,levs_output,xfref,yfref,sigma,sigmaf,zh,zf)
+      ENDIF
 
       n_out = 0
 
@@ -9228,7 +9239,9 @@
       if(dowr) write(outfile,*)
     endif
 
-    IF(output_format.eq.1)THEN
+    IF( wfmt.eq.3 )THEN
+      if( writeit ) call zarr_finish()
+    ELSEIF(output_format.eq.1)THEN
       if( opens ) close(unit=fnum)
       if( openu ) close(unit=unum)
       if( openv ) close(unit=vnum)
@@ -9283,7 +9296,7 @@
 
       if(dowr) write(outfile,*)
 
-      if( output_format.eq.1 .and. writeit )then
+      if( wfmt.eq.1 .and. writeit )then
 
         ! write GrADS descriptor files:
         call write_outputctl(xh,xf,yh,yf,xfref,yfref,sigma,sigmaf,name_output,desc_output,unit_output,grid_output,levs_output,nwrite)
@@ -9361,6 +9374,12 @@
   !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 
     if( myid.eq.0 ) print *,fileunit,nout,aname
+
+    IF( zarr_on )THEN
+      ! each rank compresses and writes its own chunk(s):
+      call zarr_put(aname,var,numi,numj,numk1,numk2)
+      return
+    ENDIF
 
 #ifndef MPI
 
@@ -10795,7 +10814,7 @@
 
   IF( writeit )THEN
     nout = n_out  ! kludge
-    IF( .not. opens .and. output_format.eq.1 )THEN
+    IF( .not. opens .and. wfmt.eq.1 )THEN
       if( snum.eq.51 )then
         call open_file('s',snum,nwrite,opens)
       elseif( snum.eq.71 )then
@@ -10805,7 +10824,7 @@
       endif
     ENDIF
 
-    if( output_format.eq.1 .or. ( output_format.eq.2 .and. nloop.eq.2 ) )   &
+    if( wfmt.eq.1 .or. ( wfmt.ge.2 .and. nloop.eq.2 ) )   &
     call writeo(ni,nj,1,1,nx,ny,var2d(ib,jb),trim(name_output),             &
                 myi1p,myi2p,myj1p,myj2p,                                    &
                 ni,nj,ngxy,myid,numprocs,nodex,nodey,srec,snum,             &
@@ -10851,7 +10870,7 @@
 
   IF( writeit )THEN
     nout = n_out  ! kludge
-    IF( .not. opens .and. output_format.eq.1 )THEN
+    IF( .not. opens .and. wfmt.eq.1 )THEN
       if( snum.eq.51 )then
         call open_file('s',snum,nwrite,opens)
       elseif( snum.eq.71 )then
@@ -10863,7 +10882,7 @@
 
     if( dointerp .and. trim(name_output).ne.'zhval' ) call zinterp(sigma,zs,zh,vars,dum9)
 
-    if( output_format.eq.1 .or. ( output_format.eq.2 .and. nloop.eq.2 ) )   &
+    if( wfmt.eq.1 .or. ( wfmt.ge.2 .and. nloop.eq.2 ) )   &
     call writeo(ni,nj,1,levs_output,nx,ny,vars(ib,jb,1),trim(name_output),         &
                 myi1p,myi2p,myj1p,myj2p,                                    &
                 ni,nj,ngxy,myid,numprocs,nodex,nodey,srec,snum,             &
@@ -10905,11 +10924,11 @@
   IF( writeit )THEN
     nout = n_out  ! kludge
   if( .not. dointerp )then
-    IF( .not. openu .and. output_format.eq.1 )THEN
+    IF( .not. openu .and. wfmt.eq.1 )THEN
       call open_file('u',unum,nwrite,openu)
     ENDIF
 
-    if( output_format.eq.1 .or. ( output_format.eq.2 .and. nloop.eq.2 ) )   &
+    if( wfmt.eq.1 .or. ( wfmt.ge.2 .and. nloop.eq.2 ) )   &
     call writeo(ni+1,nj,1,levs_output,nx+1,ny,varu(ib,jb,1),trim(name_output),     &
                 myi1p,myi2p,myj1p,myj2p,                                    &
                 ni,nj,ngxy,myid,numprocs,nodex,nodey,urec,unum,             &
@@ -10952,11 +10971,11 @@
   IF( writeit )THEN
     nout = n_out  ! kludge
   if( .not. dointerp )then
-    IF( .not. openv .and. output_format.eq.1 )THEN
+    IF( .not. openv .and. wfmt.eq.1 )THEN
       call open_file('v',vnum,nwrite,openv)
     ENDIF
 
-    if( output_format.eq.1 .or. ( output_format.eq.2 .and. nloop.eq.2 ) )   &
+    if( wfmt.eq.1 .or. ( wfmt.ge.2 .and. nloop.eq.2 ) )   &
     call writeo(ni,nj+1,1,levs_output,nx,ny+1,varv(ib,jb,1),trim(name_output),     &
                 myi1p,myi2p,myj1p,myj2p,                                    &
                 ni,nj,ngxy,myid,numprocs,nodex,nodey,vrec,vnum,             &
@@ -10999,11 +11018,11 @@
   IF( writeit )THEN
     nout = n_out  ! kludge
   if( .not. dointerp )then
-    IF( .not. openw .and. output_format.eq.1 )THEN
+    IF( .not. openw .and. wfmt.eq.1 )THEN
       call open_file('w',wnum,nwrite,openw)
     ENDIF
 
-    if( output_format.eq.1 .or. ( output_format.eq.2 .and. nloop.eq.2 ) )   &
+    if( wfmt.eq.1 .or. ( wfmt.ge.2 .and. nloop.eq.2 ) )   &
     call writeo(ni,nj,1,levs_output,nx,ny,varw(ib,jb,1),trim(name_output),       &
                 myi1p,myi2p,myj1p,myj2p,                                    &
                 ni,nj,ngxy,myid,numprocs,nodex,nodey,wrec,wnum,             &
@@ -11046,11 +11065,11 @@
   IF( writeit )THEN
     nout = n_out  ! kludge
   if( .not. dointerp )then
-    IF( .not. openx .and. output_format.eq.1 )THEN
+    IF( .not. openx .and. wfmt.eq.1 )THEN
       call open_file('x',xnum,nwrite,openx)
     ENDIF
 
-    if( output_format.eq.1 .or. ( output_format.eq.2 .and. nloop.eq.2 ) )   &
+    if( wfmt.eq.1 .or. ( wfmt.ge.2 .and. nloop.eq.2 ) )   &
     call writeo(ni,nj+1,1,levs_output,nx,ny+1,varx(ib,jb,1),trim(name_output),       &
                 myi1p,myi2p,myj1p,myj2p,                                    &
                 ni,nj,ngxy,myid,numprocs,nodex,nodey,xrec,xnum,             &
@@ -11093,11 +11112,11 @@
   IF( writeit )THEN
     nout = n_out  ! kludge
   if( .not. dointerp )then
-    IF( .not. openy .and. output_format.eq.1 )THEN
+    IF( .not. openy .and. wfmt.eq.1 )THEN
       call open_file('y',ynum,nwrite,openy)
     ENDIF
 
-    if( output_format.eq.1 .or. ( output_format.eq.2 .and. nloop.eq.2 ) )   &
+    if( wfmt.eq.1 .or. ( wfmt.ge.2 .and. nloop.eq.2 ) )   &
     call writeo(ni+1,nj,1,levs_output,nx+1,ny,vary(ib,jb,1),trim(name_output),       &
                 myi1p,myi2p,myj1p,myj2p,                                    &
                 ni,nj,ngxy,myid,numprocs,nodex,nodey,yrec,ynum,             &
@@ -11140,11 +11159,11 @@
   IF( writeit )THEN
     nout = n_out  ! kludge
   if( .not. dointerp )then
-    IF( .not. openz .and. output_format.eq.1 )THEN
+    IF( .not. openz .and. wfmt.eq.1 )THEN
       call open_file('z',znum,nwrite,openz)
     ENDIF
 
-    if( output_format.eq.1 .or. ( output_format.eq.2 .and. nloop.eq.2 ) )   &
+    if( wfmt.eq.1 .or. ( wfmt.ge.2 .and. nloop.eq.2 ) )   &
     call writeo(ni+1,nj+1,1,levs_output,nx+1,ny+1,varz(ib,jb,1),trim(name_output),       &
                 myi1p,myi2p,myj1p,myj2p,                                    &
                 ni,nj,ngxy,myid,numprocs,nodex,nodey,zrec,znum,             &

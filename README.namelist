@@ -1425,6 +1425,8 @@
 
                       1 = GrADS format
                       2 = netcdf
+                      3 = zarr with zfp compression (2d/3d output only;
+                          see "output_format = 3" below)
 
           !---  IMPORTANT NOTE about large runs  ---!
               (more than roughly 2000 processors)
@@ -1446,8 +1448,86 @@
                    In summary: for best performance with thousands of 
                    processors, use output_format = 1 with output_filetype 
                    = 3 or 4;  then, after running CM1, combine the files 
-                   together using the "combine" utility and, if desired, 
-                   convert to netcdf-format at this last stage. 
+                   together using the "combine" utility and, if desired,
+                   convert to netcdf-format at this last stage.
+
+          !---  output_format = 3  (zarr + zfp)  ---!
+
+                   The 2d/3d output (the files that output_format = 2
+                   would write as cm1out*.nc) is written as one Zarr (v2)
+                   directory store, cm1out.zarr (cm1out_i.zarr for
+                   output_interp = 1), with a time dimension.  Each MPI
+                   process compresses and writes its own part of the
+                   domain, so there is no gathering to one process.  The
+                   other output files (stats, diag, parcels, ...) are
+                   netcdf as for output_format = 2.  Restart files are
+                   not affected.
+
+                   Reading (python):  xarray.open_zarr('cm1out.zarr')
+                   (needs the zarr, numcodecs and zfpy packages).  Names,
+                   dimensions and coordinates are the same as in
+                   cm1out.nc.
+
+                   Requirements:
+                   - CM1 compiled with -DZARR and linked with -lzfp
+                     (build.sh does this when libzfp is available).
+                   - nx divisible by nodex and ny by nodey.  CM1 picks
+                     such a decomposition automatically if one exists for
+                     the number of MPI processes; otherwise it stops.
+                   - output_filetype is ignored (always one store).
+
+                   Restarts:  output from a restarted run is added to
+                   the existing store (time index from the restart file).
+                   Restarting from an earlier restart file resets the
+                   time length to that point.  A restart must use the
+                   same number of processes (same chunk layout); if not,
+                   CM1 stops -- move the old store aside to start a new
+                   one.
+
+                   Compression is set per variable in the optional
+                   namelist section &zfp_accuracy (below).  The settings
+                   used are listed in cm1out (the text log), stored as
+                   attributes (zfp_mode, zfp_value) of each variable,
+                   and the compression achieved at the last output time
+                   is in cm1out.zarr/.cm1_ratios.
+
+                   The per-variable defaults are in zfp_default in
+                   src/zarr_output.F:  absolute tolerances for most 3d
+                   fields (e.g., u,v,w 1e-3 m/s; th 1e-3 K; qv 1e-6 kg/kg;
+                   hydrometeors 1e-7 kg/kg; budgets 1e-7 per second in
+                   their units, 1e-11 kg/kg/s), 20 bit planes for number
+                   concentrations, and lossless for all 2d fields and for
+                   anything without known units.
+
+
+ &zfp_accuracy  (optional; only used with output_format = 3)
+
+                   zfp_acc = 'name', 'mode', value,   (one entry per
+                   variable, as many as needed, any order).  'name' is
+                   the output variable name (as in cm1out.nc).  'mode':
+
+                     'acc'      - value is the absolute error tolerance,
+                                  in the variable's units (ZFP fixed-
+                                  accuracy mode; the actual error is
+                                  usually 4-8 times smaller)
+                     'prec'     - value is the number of bit planes kept
+                                  (ZFP fixed-precision; relative to the
+                                  largest value in each 4x4x4 block)
+                     'rate'     - value is the compressed size in bits
+                                  per value (ZFP fixed-rate)
+                     'lossless' - exact (ZFP reversible mode); value
+                                  ignored
+                     'none'     - no compression
+
+                   Example:
+
+                    &zfp_accuracy
+                     zfp_acc = 'th',      'acc',      1.0e-2,
+                               'w',       'acc',      1.0e-2,
+                               'dbz',     'acc',      0.5,
+                               'ncr',     'prec',     16,
+                               'zs',      'lossless', 0,
+                    /
 
 
 

@@ -37,6 +37,7 @@
       use ib_module
       use eddy_recycle
       use lsnudge_module
+      use zarr_output, only : zarr_on,zarr_read_nml,zarr_bcast_nml,zarr_setup_check
 #ifdef MPI
       use mpi
 #endif
@@ -264,6 +265,20 @@
       read(20,nml=param9,end=709)
 709   continue
       rewind(20)
+
+      ! output_format = 3:  zarr + zfp for the 2d/3d output files (zarr_output.F).
+      ! Everything else (stats, diag, parcel, ... files) is then written as
+      ! netcdf (grads if compiled without netcdf).
+      zarr_on = .false.
+      if( output_format.eq.3 )then
+        zarr_on = .true.
+#ifdef NETCDF
+        output_format = 2
+#else
+        output_format = 1
+#endif
+      endif
+      call zarr_read_nml(20)
 
       read(20,nml=param16,end=716)
 716   continue
@@ -509,6 +524,7 @@
       call MPI_BCAST(var20    ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
 
       call MPI_BCAST(output_format  ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+      call zarr_bcast_nml()
       call MPI_BCAST(output_filetype,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(output_z_max  ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(output_interp ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
@@ -2071,6 +2087,8 @@
 #endif
         call stopcm1
       ENDIF
+      !-----
+      if( zarr_on ) call zarr_setup_check()
       !-----
       IF( (output_format.le.0) .or. (output_format.ge.3) )THEN
         if(myid.eq.0)then
@@ -5258,6 +5276,7 @@
 
       if(dowr) write(outfile,*)
       if(dowr) write(outfile,*) 'output_format    =',output_format
+      if(dowr) write(outfile,*) 'zarr output      =',zarr_on,'  (output_format = 3)'
       if(dowr) write(outfile,*) 'output_filetype  =',output_filetype
       if(dowr) write(outfile,*) 'output_interp    =',output_interp
       if(dowr) write(outfile,*) 'output_rain      =',output_rain
