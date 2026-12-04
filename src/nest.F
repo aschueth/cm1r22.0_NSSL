@@ -33,6 +33,20 @@
   !
   !  The boundary values depend only on position and time, so they are
   !  identical for any number of processors and on restarts.
+  !
+  !  Moving nest:  the nest may move relative to the parent (its own
+  !  umove,vmove differ from the parent's, or either one is moved by
+  !  automove).  Parent data are then interpolated at fixed positions in
+  !  the parent's frame (as for a fixed nest), at the nest's current
+  !  position:  the nest point x is at parent x = nest_x0 + (x - x(1)) +
+  !  Dn(t) - (Dp(t0+t) - Dp(t0)), with Dn the nest's total displacement
+  !  (domainlocx, kept in restart files) and Dp the parent's (per record
+  !  in the parent file, linear in between).  The position is updated at
+  !  the start of each time step and after automove changes umove,vmove,
+  !  and the parent winds are made relative to the nest
+  !  (u + umove_parent - umove).  Each processor keeps the parent records
+  !  over its part of the nest (plus a margin), and reloads them when the
+  !  nest has moved past the margin.
   !-----------------------------------------------------------------------
 
 #ifdef MPI
@@ -48,9 +62,13 @@
   private
   public :: nest_write_step, nest_read_init, nest_ic, nest_ic2, nest_need,  &
             nest_fill_all, nest_ghost_u, nest_ghost_v, nest_ghost_w,  &
-            nest_ghost_s, nest_bnd_uv, nest_relax
+            nest_ghost_s, nest_bnd_uv, nest_relax, nest_refill,       &
+            nest_sfc_ic, nest_sfc_move
 
   integer, parameter, public :: nv_w = 1, nv_tke = 2, nv_th = 3, nv_pi = 4, nv_q = 10
+
+  ! true when the nest moves relative to the parent (set in nest_read_init)
+  logical, public :: nest_moving = .false.
 
   character(len=*), parameter :: nestfile = 'cm1nest.nc'
   ! file read by a nest:  cm1nest.nc, or cm1ext.nc with ext_read = 1 (extdata.F)
@@ -84,6 +102,59 @@
   real, allocatable, dimension(:,:) :: shs,shu,shv
   real, allocatable, dimension(:) :: shz,shzw
 
+  !----- moving nest (reader) -----
+  ! nest coordinates (copies, to recompute the weights)
+  real, allocatable, dimension(:) :: cxh,cxf,cyh,cyf
+  real :: cxw,cxe,cys,cyn
+  double precision :: xorg,yorg
+  ! parent motion per record:  umove,vmove and total displacement
+  integer :: pauto = 0
+  real :: pum = 0.0, pvm = 0.0
+  logical :: pmotvar = .false.
+  real, allocatable, dimension(:) :: pumr,pvmr
+  double precision, allocatable, dimension(:) :: pdlx,pdly
+  ! position and nest umove,vmove of the current weights
+  logical :: posset = .false.
+  double precision :: curx = 0.0d0, cury = 0.0d0
+  real :: curum = 0.0, curvm = 0.0
+  ! margin (parent grid points) of the stored parent regions
+  integer :: pmg = 4
+  ! parent records over a region (parent indices of scalar points
+  ! i1:i2, j1:j2;  u has i1:i2+1, v has j1:j2+1):  the processor's part
+  ! of the nest (all fields), and strips at the four boundary faces
+  ! (u on the west/east faces, v on the south/north faces)
+  type preg
+    integer :: i1 = 1, i2 = 0, j1 = 1, j2 = 0
+    real, allocatable, dimension(:,:,:) :: u,v,w,t,p,k
+    real, allocatable, dimension(:,:,:,:) :: q
+  end type preg
+  type(preg), dimension(nslot) :: rgm,rgw,rge,rgs,rgn
+
+  !----- surface fields (moving domains;  README.nest) -----
+  ! A domain that moves over the ground (imove = 1) keeps its surface
+  ! fields fixed to the ground by whole-cell shifts (sfc_shift):  after
+  ! nshx,nshy shifts, the surface fields of cell i are those of the ground
+  ! under x(i) + nshx*dx at t=0.  The cells uncovered by a shift get the
+  ! parent's (or the external data's) surface there.
+  logical :: shinit = .false.
+  integer :: nshx = 0, nshy = 0
+  ! writer:  number of soil levels
+  integer :: wnsl = 0
+  ! reader:  surface fields in the parent file
+  logical :: psfc = .false.       ! file has surface fields
+  logical :: plandonly = .false.  ! (cm1ext.nc) soil, mavail, znt for land only
+  logical :: phtsl = .false., phmav = .false., phznt = .false., phtab = .false.
+  integer :: pnsl = 0
+  ! per record:  the parent's surface fields of cell i are the ground at
+  ! parent x(i) + psox(r)
+  double precision, allocatable, dimension(:) :: psox,psoy
+  type sfcrec
+    integer :: r = 0
+    real, allocatable, dimension(:,:) :: tsk,tmn,xl,lu,mav,znt,emi,thc,alb
+    real, allocatable, dimension(:,:,:) :: tsl
+  end type sfcrec
+  type(sfcrec), dimension(2) :: sc
+
   CONTAINS
 
 !-----------------------------------------------------------------------
@@ -91,9 +162,17 @@
 !-----------------------------------------------------------------------
 
       subroutine nest_write_step(mtime,restarted,xhref,xfref,yhref,yfref,zh,zf,th0,pi0,qname, &
-                                 ua,va,wa,tha,ppi,qa,tkea,ppx,qpten,qtten,qvten,qcten)
+                                 ua,va,wa,tha,ppi,qa,tkea,ppx,qpten,qtten,qvten,qcten,  &
+                                 domainlocx,domainlocy,                                 &
+                                 nsl,tsk,tmn,tslb,xland,lu_index,mavail,znt,emiss,thc,albd)
 
       double precision, intent(in) :: mtime
+      double precision, intent(in) :: domainlocx,domainlocy
+      integer, intent(in) :: nsl
+      real, intent(in), dimension(ib:ie,jb:je) :: tsk,xland,znt
+      real, intent(in), dimension(ibl:iel,jbl:jel) :: tmn,mavail,emiss,thc,albd
+      real, intent(in), dimension(ibl:iel,jbl:jel,nsl) :: tslb
+      integer, intent(in), dimension(ibl:iel,jbl:jel) :: lu_index
       logical, intent(in) :: restarted
       real, intent(in), dimension(1-ngxy:nx+ngxy+1) :: xhref,xfref
       real, intent(in), dimension(1-ngxy:ny+ngxy+1) :: yhref,yfref
@@ -111,6 +190,10 @@
 
       if( nest_write.ne.1 ) return
 
+      wnsl = 0
+      if( sfcmodel.ge.1 ) wnsl = nsl
+      if( sfc_shift ) call sfc_shift_init(domainlocx,domainlocy)
+
       if( .not. wready )then
         call wsetup(mtime,restarted,xhref,xfref,yhref,yfref,zh,zf,th0,pi0,qname)
         wready = .true.
@@ -118,7 +201,8 @@
 
       if( mtime.lt.(nestwtim-teps) ) return
 
-      call wrecord(mtime,qname,ua,va,wa,tha,ppi,qa,tkea,ppx,qpten,qtten,qvten,qcten)
+      call wrecord(mtime,qname,ua,va,wa,tha,ppi,qa,tkea,ppx,qpten,qtten,qvten,qcten,domainlocx,domainlocy, &
+                   nsl,tsk,tmn,tslb,xland,lu_index,mavail,znt,emiss,thc,albd)
 
       do while( nestwtim.le.(mtime+teps) )
         nestwtim = nestwtim + dble(nest_wfrq)
@@ -263,7 +347,7 @@
       real, intent(in), dimension(ib:ie,jb:je,kb:ke) :: pi0
       character(len=3), intent(in), dimension(maxq) :: qname
 
-      integer :: ncid,dt_,dxs,dxu,dys,dyv,dzs,dzw,n,k
+      integer :: ncid,dt_,dxs,dxu,dys,dyv,dzs,dzw,n,k,dsl
       real, dimension(nk) :: pip
 
       call ncchk( nf90_create(nestfile,ior(nf90_clobber,nf90_64bit_offset),ncid) )
@@ -276,6 +360,11 @@
       call ncchk( nf90_def_dim(ncid,'nzw',nk+1,dzw) )
 
       call defv(ncid,'time',nf90_double,(/dt_/),'parent model time','s')
+      ! motion of the parent domain (for moving nests)
+      call defv(ncid,'umove',nf90_float,(/dt_/),'parent umove','m/s')
+      call defv(ncid,'vmove',nf90_float,(/dt_/),'parent vmove','m/s')
+      call defv(ncid,'domainlocx',nf90_double,(/dt_/),'parent domain x displacement since its t=0','m')
+      call defv(ncid,'domainlocy',nf90_double,(/dt_/),'parent domain y displacement since its t=0','m')
       call defv(ncid,'xh',nf90_float,(/dxs/),'x of scalar points','m')
       call defv(ncid,'xf',nf90_float,(/dxu/),'x of u points','m')
       call defv(ncid,'yh',nf90_float,(/dys/),'y of scalar points','m')
@@ -309,13 +398,32 @@
         call defv(ncid,'qcten',nf90_float,(/dxs,dys,dzs,dt_/),'microphysics qc tendency (eqtset=2)','1/s')
       endif
 
-      call ncchk( nf90_put_att(ncid,nf90_global,'cm1_nest_version',1) )
+      if( wnsl.ge.1 )then
+        ! surface fields (sfcmodel >= 1):  for the nest's initial surface
+        ! (nest_sfc = 1), and for the cells a moving nest uncovers
+        call ncchk( nf90_def_dim(ncid,'nsoil',wnsl,dsl) )
+        call defv(ncid,'sfc_offx',nf90_double,(/dt_/),'surface fields of point i are the ground at x(i) + sfc_offx','m')
+        call defv(ncid,'sfc_offy',nf90_double,(/dt_/),'surface fields of point j are the ground at y(j) + sfc_offy','m')
+        call defv(ncid,'sfc_tsk',nf90_float,(/dxs,dys,dt_/),'skin temperature','K')
+        call defv(ncid,'sfc_tmn',nf90_float,(/dxs,dys,dt_/),'deep soil temperature','K')
+        call defv(ncid,'sfc_tslb',nf90_float,(/dxs,dys,dsl,dt_/),'soil temperature','K')
+        call defv(ncid,'sfc_xland',nf90_float,(/dxs,dys,dt_/),'land (1) or water (2)','')
+        call defv(ncid,'sfc_lu',nf90_float,(/dxs,dys,dt_/),'land use category','')
+        call defv(ncid,'sfc_mavail',nf90_float,(/dxs,dys,dt_/),'moisture availability','')
+        call defv(ncid,'sfc_znt',nf90_float,(/dxs,dys,dt_/),'roughness length','m')
+        call defv(ncid,'sfc_emiss',nf90_float,(/dxs,dys,dt_/),'surface emissivity','')
+        call defv(ncid,'sfc_thc',nf90_float,(/dxs,dys,dt_/),'thermal inertia','')
+        call defv(ncid,'sfc_albd',nf90_float,(/dxs,dys,dt_/),'surface albedo','')
+        call ncchk( nf90_put_att(ncid,nf90_global,'sfc_landonly',0) )
+      endif
+      call ncchk( nf90_put_att(ncid,nf90_global,'cm1_nest_version',2) )
       call ncchk( nf90_put_att(ncid,nf90_global,'nx_parent',nx) )
       call ncchk( nf90_put_att(ncid,nf90_global,'ny_parent',ny) )
       call ncchk( nf90_put_att(ncid,nf90_global,'i1_parent',gi1) )
       call ncchk( nf90_put_att(ncid,nf90_global,'j1_parent',gj1) )
       call ncchk( nf90_put_att(ncid,nf90_global,'umove',umove) )
       call ncchk( nf90_put_att(ncid,nf90_global,'vmove',vmove) )
+      call ncchk( nf90_put_att(ncid,nf90_global,'automove',automove) )
       call ncchk( nf90_put_att(ncid,nf90_global,'ztop',maxz) )
       call ncchk( nf90_put_att(ncid,nf90_global,'ptype',ptype) )
       call ncchk( nf90_enddef(ncid) )
@@ -378,9 +486,16 @@
 
 !-----------------------------------------------------------------------
 
-      subroutine wrecord(mtime,qname,ua,va,wa,tha,ppi,qa,tkea,ppx,qpten,qtten,qvten,qcten)
+      subroutine wrecord(mtime,qname,ua,va,wa,tha,ppi,qa,tkea,ppx,qpten,qtten,qvten,qcten,domainlocx,domainlocy, &
+                         nsl,tsk,tmn,tslb,xland,lu_index,mavail,znt,emiss,thc,albd)
 
       double precision, intent(in) :: mtime
+      double precision, intent(in) :: domainlocx,domainlocy
+      integer, intent(in) :: nsl
+      real, intent(in), dimension(ib:ie,jb:je) :: tsk,xland,znt
+      real, intent(in), dimension(ibl:iel,jbl:jel) :: tmn,mavail,emiss,thc,albd
+      real, intent(in), dimension(ibl:iel,jbl:jel,nsl) :: tslb
+      integer, intent(in), dimension(ibl:iel,jbl:jel) :: lu_index
       character(len=3), intent(in), dimension(maxq) :: qname
       real, intent(in), dimension(ib:ie+1,jb:je,kb:ke) :: ua
       real, intent(in), dimension(ib:ie,jb:je+1,kb:ke) :: va
@@ -393,6 +508,8 @@
 
       integer :: ncid,vid,n
       real, allocatable, dimension(:,:,:) :: buf
+      logical :: wsfc
+      double precision :: offx,offy
 
       wrec = wrec+1
 
@@ -401,7 +518,56 @@
         call ncchk( nf90_open(nestfile,nf90_write,ncid) )
         call ncchk( nf90_inq_varid(ncid,'time',vid) )
         call ncchk( nf90_put_var(ncid,vid,(/mtime/),start=(/wrec/),count=(/1/)) )
+        ! parent motion (not in files from older versions, appended on restart)
+        if( nf90_inq_varid(ncid,'domainlocx',vid).eq.nf90_noerr )then
+          call ncchk( nf90_inq_varid(ncid,'umove',vid) )
+          call ncchk( nf90_put_var(ncid,vid,(/umove/),start=(/wrec/),count=(/1/)) )
+          call ncchk( nf90_inq_varid(ncid,'vmove',vid) )
+          call ncchk( nf90_put_var(ncid,vid,(/vmove/),start=(/wrec/),count=(/1/)) )
+          call ncchk( nf90_inq_varid(ncid,'domainlocx',vid) )
+          call ncchk( nf90_put_var(ncid,vid,(/domainlocx/),start=(/wrec/),count=(/1/)) )
+          call ncchk( nf90_inq_varid(ncid,'domainlocy',vid) )
+          call ncchk( nf90_put_var(ncid,vid,(/domainlocy/),start=(/wrec/),count=(/1/)) )
+        endif
         print *,'  nest_write:  record ',wrec,' at t = ',mtime
+      endif
+
+      ! surface fields (when the file has them)
+      wsfc = .false.
+      if( myid.eq.0 ) wsfc = ( nf90_inq_varid(ncid,'sfc_tsk',vid).eq.nf90_noerr )
+#ifdef MPI
+      call MPI_BCAST(wsfc,1,MPI_LOGICAL,0,MPI_COMM_WORLD,n)
+#endif
+      if( wsfc .and. wnsl.ge.1 )then
+        ! position of the surface fields:  whole cells (sfc_shift), or
+        ! moving with the domain
+        if( sfc_shift )then
+          offx = dble(dx)*dble(nshx)
+          offy = dble(dy)*dble(nshy)
+        else
+          offx = domainlocx
+          offy = domainlocy
+        endif
+        if( myid.eq.0 )then
+          call ncchk( nf90_inq_varid(ncid,'sfc_offx',vid) )
+          call ncchk( nf90_put_var(ncid,vid,(/offx/),start=(/wrec/),count=(/1/)) )
+          call ncchk( nf90_inq_varid(ncid,'sfc_offy',vid) )
+          call ncchk( nf90_put_var(ncid,vid,(/offy/),start=(/wrec/),count=(/1/)) )
+        endif
+        allocate( buf(wnx,wny,1) )
+        call gath(tsk,ib,ie,jb,je,1,1,0,0,1,buf,ncid,'sfc_tsk',.true.)
+        call gath(tmn,ibl,iel,jbl,jel,1,1,0,0,1,buf,ncid,'sfc_tmn',.true.)
+        call gath(xland,ib,ie,jb,je,1,1,0,0,1,buf,ncid,'sfc_xland',.true.)
+        call gath(real(lu_index),ibl,iel,jbl,jel,1,1,0,0,1,buf,ncid,'sfc_lu',.true.)
+        call gath(mavail,ibl,iel,jbl,jel,1,1,0,0,1,buf,ncid,'sfc_mavail',.true.)
+        call gath(znt,ib,ie,jb,je,1,1,0,0,1,buf,ncid,'sfc_znt',.true.)
+        call gath(emiss,ibl,iel,jbl,jel,1,1,0,0,1,buf,ncid,'sfc_emiss',.true.)
+        call gath(thc,ibl,iel,jbl,jel,1,1,0,0,1,buf,ncid,'sfc_thc',.true.)
+        call gath(albd,ibl,iel,jbl,jel,1,1,0,0,1,buf,ncid,'sfc_albd',.true.)
+        deallocate( buf )
+        allocate( buf(wnx,wny,nsl) )
+        call gath(tslb,ibl,iel,jbl,jel,1,nsl,0,0,nsl,buf,ncid,'sfc_tslb')
+        deallocate( buf )
       endif
 
       allocate( buf(wnx+1,wny,nk) )
@@ -444,12 +610,14 @@
 !  (a face shared by two processors belongs to the west/south one), so
 !  the sum over processors is exact.
 
-      subroutine gath(a,ia1,ia2,ja1,ja2,ka1,ka2,su,sv,nkv,buf,ncid,name)
+      subroutine gath(a,ia1,ia2,ja1,ja2,ka1,ka2,su,sv,nkv,buf,ncid,name,twod)
 
       integer, intent(in) :: ia1,ia2,ja1,ja2,ka1,ka2,su,sv,nkv,ncid
       real, intent(in), dimension(ia1:ia2,ja1:ja2,ka1:ka2) :: a
       real, intent(inout), dimension(wnx+su,wny+sv,nkv) :: buf
       character(len=*), intent(in) :: name
+      ! a (x,y,time) variable
+      logical, intent(in), optional :: twod
 
       integer :: i,j,k,i2,j2,ii,jj,vid
 #ifdef MPI
@@ -485,7 +653,11 @@
 #ifdef NETCDF
       if( myid.eq.0 )then
         call ncchk( nf90_inq_varid(ncid,name,vid) )
-        call ncchk( nf90_put_var(ncid,vid,buf,start=(/1,1,1,wrec/),count=(/wnx+su,wny+sv,nkv,1/)) )
+        if( present(twod) )then
+          call ncchk( nf90_put_var(ncid,vid,buf(:,:,1),start=(/1,1,wrec/),count=(/wnx+su,wny+sv,1/)) )
+        else
+          call ncchk( nf90_put_var(ncid,vid,buf,start=(/1,1,1,wrec/),count=(/wnx+su,wny+sv,nkv,1/)) )
+        endif
       endif
 #endif
 
@@ -509,9 +681,8 @@
       character(len=3), intent(in), dimension(maxq) :: qname
 
       integer :: i,j,k,n,ncid,vid,gi,gj,nr,kn
-      real :: pum,pvm,pzt,distx,disty,maxdth,maxdpi,zr,thr,pir,wn
+      real :: pzt,distx,disty,maxdth,maxdpi,zr,thr,pir,wn,pdxm
       real, dimension(nk) :: zcol
-      double precision :: xorg,yorg,x
       logical :: ok,ok2
 #ifdef MPI
       integer :: ierr
@@ -553,6 +724,8 @@
         call getdim(ncid,'time',pnrec)
         call ncchk( nf90_get_att(ncid,nf90_global,'umove',pum) )
         call ncchk( nf90_get_att(ncid,nf90_global,'vmove',pvm) )
+        ! parent automove (files from older versions:  none)
+        if( nf90_get_att(ncid,nf90_global,'automove',pauto).ne.nf90_noerr ) pauto = 0
         call ncchk( nf90_get_att(ncid,nf90_global,'ztop',pzt) )
         if( imoist.eq.1 )then
           do n=1,numq
@@ -573,6 +746,7 @@
       call MPI_BCAST(pnrec,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(pum  ,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(pvm  ,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(pauto,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(pzt  ,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(qhas ,max(1,numq),MPI_LOGICAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(tkehas,1,MPI_LOGICAL,0,MPI_COMM_WORLD,ierr)
@@ -618,10 +792,12 @@
         if(myid.eq.0) print *,'  nest_read:  ',trim(nestrfile),' has no records '
         call stopcm1
       endif
-      if( abs(pum-umove).gt.1.0e-4 .or. abs(pvm-vmove).gt.1.0e-4 )then
-        if(myid.eq.0) print *,'  nest_read:  umove,vmove must match the parent run: ',umove,vmove,' vs ',pum,pvm
-        call stopcm1
-      endif
+      call read_motion()
+      call sfc_read_init()
+      ! the nest moves relative to the parent when its umove,vmove differ
+      ! from the parent's, or either one uses automove
+      nest_moving = ( automove.ne.0 .or. pauto.ne.0 .or. pmotvar .or.      &
+                      abs(pum-umove).gt.1.0e-4 .or. abs(pvm-vmove).gt.1.0e-4 )
       if( maxz.gt.pzt+1.0e-3*max(1.0,pzt) )then
         if(myid.eq.0) print *,'  nest_read:  nest top (',maxz,') is above the parent top (',pzt,')'
         call stopcm1
@@ -647,29 +823,19 @@
       allocate( ixs(ib:ie), wxs(ib:ie), ixu(ib:ie+1), wxu(ib:ie+1) )
       allocate( jys(jb:je), wys(jb:je), jyv(jb:je+1), wyv(jb:je+1) )
       allocate( kzs(nk), wzs(nk), kzw(nk+1), wzw(nk+1), dth(nk), dpi(nk) )
+      allocate( cxh(ib:ie), cxf(ib:ie+1), cyh(jb:je), cyf(jb:je+1) )
+      cxh = xh
+      cxf = xf
+      cyh = yh
+      cyf = yf
+      cxw = xfref(1)
+      cxe = xfref(nx+1)
+      cys = yfref(1)
+      cyn = yfref(ny+1)
 
+      ! the nest's position at its t=0
       ok = .true.
-      do i=ib,ie
-        x = dble(nest_x0)+(dble(xh(i))-xorg)
-        call findw(pnx,pxh,x,ixs(i),wxs(i),ok)
-      enddo
-      do i=ib,ie+1
-        x = dble(nest_x0)+(dble(xf(i))-xorg)
-        call findw(pnx+1,pxf,x,ixu(i),wxu(i),ok)
-      enddo
-      do j=jb,je
-        x = dble(nest_y0)+(dble(yh(j))-yorg)
-        call findw(pny,pyh,x,jys(j),wys(j),ok)
-      enddo
-      do j=jb,je+1
-        x = dble(nest_y0)+(dble(yf(j))-yorg)
-        call findw(pny+1,pyf,x,jyv(j),wyv(j),ok)
-      enddo
-      ! boundary faces:
-      call findw(pnx+1,pxf,dble(nest_x0)+(dble(xfref(1))-xorg),ixbw(1),wxbw(1),ok)
-      call findw(pnx+1,pxf,dble(nest_x0)+(dble(xfref(nx+1))-xorg),ixbe(1),wxbe(1),ok)
-      call findw(pny+1,pyf,dble(nest_y0)+(dble(yfref(1))-yorg),jybs(1),wybs(1),ok)
-      call findw(pny+1,pyf,dble(nest_y0)+(dble(yfref(ny+1))-yorg),jybn(1),wybn(1),ok)
+      call set_weights(0.0d0,0.0d0,ok)
 
 #ifdef MPI
       call MPI_ALLREDUCE(MPI_IN_PLACE,ok,1,MPI_LOGICAL,MPI_LAND,MPI_COMM_WORLD,ierr)
@@ -687,6 +853,14 @@
         endif
         call stopcm1
       endif
+
+      ! margin of the parent regions kept by a moving nest:  about the
+      ! distance moved in 10 parent records at 1 m/s (they are reloaded
+      ! when the nest moves past it)
+      pdxm = min( pxh(min(2,pnx))-pxh(1) , pyh(min(2,pny))-pyh(1) )
+      if( pnx.lt.2 .or. pny.lt.2 .or. pdxm.le.0.0 ) pdxm = max(dx,dy)
+      pmg = 4
+      if( pnrec.ge.2 ) pmg = 4 + min( 20 , ceiling( 10.0*real(ptime(2)-ptime(1))/pdxm ) )
 
       ! vertical (clamped at the ends):
       do k=1,nk
@@ -781,7 +955,18 @@
         print *,'  nest_read:  ',trim(nestrfile),':  ',pnrec,' records, parent t = ',ptime(1),' to ',ptime(pnrec)
         print *,'    parent data  x = ',pxh(1),pxh(pnx),'  y = ',pyh(1),pyh(pny),'  nz = ',pnz
         print *,'    nest corner (parent coords) = ',nest_x0,nest_y0,'   parent time at nest t=0:  ',t0
+        if( nest_moving )then
+          print *,'    MOVING nest:  nest umove,vmove = ',umove,vmove,'  automove = ',automove
+          print *,'                  parent umove,vmove = ',pum,pvm,'  parent automove = ',pauto
+          print *,'                  stored parent regions:  margin of ',pmg,' parent points '
+        endif
         print *,'    relaxation zone = ',nr,' cells,  nest_taubdy = ',nest_taubdy,'  nest_sbc = ',nest_sbc
+        if( psfc )then
+          print *,'    surface fields in the parent data (soil levels ',pnsl,', land only ',plandonly,')'
+        else
+          print *,'    no surface fields in the parent data '
+        endif
+        if( sfc_shift ) print *,'    surface fields follow the ground by whole-cell shifts (sfc_shift) '
         if( nest_znudge.gt.0.0 ) print *,'    nudging above z = ',nest_znudge,' (ramp ',nest_dznudge,' m), nest_tautop = ',nest_tautop
         print *,'    max base-state difference (parent - nest):  th0 = ',maxdth,'  pi0 = ',maxdpi
         if( imoist.eq.1 )then
@@ -870,12 +1055,355 @@
 
       end subroutine findw
 
+
 !-----------------------------------------------------------------------
-!  Make sure the parent records that bracket [t1,t2] (nest time) are loaded
+!  Horizontal interpolation indices and weights for the nest displaced
+!  by (rx,ry) from its starting position (parent frame).  ok is set to
+!  false where a point is outside the parent data.
 
-      subroutine nest_need(t1,t2)
+      subroutine set_weights(rx,ry,ok)
 
-      double precision, intent(in) :: t1,t2
+      double precision, intent(in) :: rx,ry
+      logical, intent(inout) :: ok
+      integer :: i,j
+      double precision :: x
+
+      do i=ib,ie
+        x = dble(nest_x0)+(dble(cxh(i))-xorg)+rx
+        call findw(pnx,pxh,x,ixs(i),wxs(i),ok)
+      enddo
+      do i=ib,ie+1
+        x = dble(nest_x0)+(dble(cxf(i))-xorg)+rx
+        call findw(pnx+1,pxf,x,ixu(i),wxu(i),ok)
+      enddo
+      do j=jb,je
+        x = dble(nest_y0)+(dble(cyh(j))-yorg)+ry
+        call findw(pny,pyh,x,jys(j),wys(j),ok)
+      enddo
+      do j=jb,je+1
+        x = dble(nest_y0)+(dble(cyf(j))-yorg)+ry
+        call findw(pny+1,pyf,x,jyv(j),wyv(j),ok)
+      enddo
+      ! boundary faces:
+      call findw(pnx+1,pxf,dble(nest_x0)+(dble(cxw)-xorg)+rx,ixbw(1),wxbw(1),ok)
+      call findw(pnx+1,pxf,dble(nest_x0)+(dble(cxe)-xorg)+rx,ixbe(1),wxbe(1),ok)
+      call findw(pny+1,pyf,dble(nest_y0)+(dble(cys)-yorg)+ry,jybs(1),wybs(1),ok)
+      call findw(pny+1,pyf,dble(nest_y0)+(dble(cyn)-yorg)+ry,jybn(1),wybn(1),ok)
+
+      end subroutine set_weights
+
+!-----------------------------------------------------------------------
+!  Parent motion per record (pnrec records):  umove, vmove, and the
+!  displacement of its domain.  Files from older versions (and cm1ext.nc)
+!  have only the constant umove,vmove (global attributes).
+
+      subroutine read_motion()
+
+      integer :: ncid,vid,r
+      logical :: have
+#ifdef MPI
+      integer :: ierr
+#endif
+
+      if( allocated(pumr) ) deallocate( pumr, pvmr, pdlx, pdly )
+      allocate( pumr(pnrec), pvmr(pnrec), pdlx(pnrec), pdly(pnrec) )
+      have = .false.
+#ifdef NETCDF
+      if( myid.eq.0 )then
+        call ncchk( nf90_open(trim(nestrfile),nf90_nowrite,ncid) )
+        have = ( nf90_inq_varid(ncid,'domainlocx',vid).eq.nf90_noerr )
+        if( have )then
+          call ncchk( nf90_get_var(ncid,vid,pdlx,start=(/1/),count=(/pnrec/)) )
+          call ncchk( nf90_inq_varid(ncid,'domainlocy',vid) )
+          call ncchk( nf90_get_var(ncid,vid,pdly,start=(/1/),count=(/pnrec/)) )
+          call ncchk( nf90_inq_varid(ncid,'umove',vid) )
+          call ncchk( nf90_get_var(ncid,vid,pumr,start=(/1/),count=(/pnrec/)) )
+          call ncchk( nf90_inq_varid(ncid,'vmove',vid) )
+          call ncchk( nf90_get_var(ncid,vid,pvmr,start=(/1/),count=(/pnrec/)) )
+        endif
+        call ncchk( nf90_close(ncid) )
+      endif
+#endif
+#ifdef MPI
+      call MPI_BCAST(have,1,MPI_LOGICAL,0,MPI_COMM_WORLD,ierr)
+      if( have )then
+        call MPI_BCAST(pdlx,pnrec,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,ierr)
+        call MPI_BCAST(pdly,pnrec,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,ierr)
+        call MPI_BCAST(pumr,pnrec,MPI_REAL,0,MPI_COMM_WORLD,ierr)
+        call MPI_BCAST(pvmr,pnrec,MPI_REAL,0,MPI_COMM_WORLD,ierr)
+      endif
+#endif
+      if( .not. have )then
+        do r=1,pnrec
+          pumr(r) = pum
+          pvmr(r) = pvm
+          pdlx(r) = dble(pum)*ptime(r)
+          pdly(r) = dble(pvm)*ptime(r)
+        enddo
+      endif
+      do r=1,pnrec
+        if( pumr(r).ne.pumr(1) .or. pvmr(r).ne.pvmr(1) ) pmotvar = .true.
+      enddo
+      if( pnrec.ge.1 .and. .not. pmotvar )then
+        ! (records written with automove may still be constant)
+        pum = pumr(1)
+        pvm = pvmr(1)
+      endif
+
+      end subroutine read_motion
+
+!-----------------------------------------------------------------------
+!  Parent displacement at parent time tp (linear between records;
+!  constant velocity beyond the ends)
+
+      double precision function pdisp(tp,d,um)
+
+      double precision, intent(in) :: tp
+      double precision, intent(in), dimension(pnrec) :: d
+      real, intent(in), dimension(pnrec) :: um
+      integer :: r
+
+      if( tp.le.ptime(1) .or. pnrec.eq.1 )then
+        pdisp = d(1) + dble(um(1))*(tp-ptime(1))
+      elseif( tp.ge.ptime(pnrec) )then
+        pdisp = d(pnrec) + dble(um(pnrec))*(tp-ptime(pnrec))
+      else
+        r = 1
+        do while( ptime(r+1).lt.tp )
+          r = r+1
+        enddo
+        pdisp = d(r) + (d(r+1)-d(r))*(tp-ptime(r))/(ptime(r+1)-ptime(r))
+      endif
+
+      end function pdisp
+
+!-----------------------------------------------------------------------
+!  Moving nest:  put the nest at its position at nest time t (dlx,dly =
+!  its total displacement), with the parent winds relative to the
+!  current umove,vmove, and re-interpolate the loaded records.
+
+      subroutine reposition(t,dlx,dly)
+
+      double precision, intent(in) :: t,dlx,dly
+      double precision :: rx,ry
+      integer :: s
+      logical :: ok,cov
+#ifdef MPI
+      integer :: ierr
+#endif
+
+      rx = dlx - ( pdisp(t0+t,pdlx,pumr) - pdisp(t0,pdlx,pumr) )
+      ry = dly - ( pdisp(t0+t,pdly,pvmr) - pdisp(t0,pdly,pvmr) )
+      if( posset .and. rx.eq.curx .and. ry.eq.cury .and.        &
+          umove.eq.curum .and. vmove.eq.curvm ) return
+
+      ok = .true.
+      call set_weights(rx,ry,ok)
+#ifdef MPI
+      call MPI_ALLREDUCE(MPI_IN_PLACE,ok,1,MPI_LOGICAL,MPI_LAND,MPI_COMM_WORLD,ierr)
+#endif
+      if( .not. ok )then
+        if(myid.eq.0)then
+          print *
+          print *,'  nest_read:  the moving nest has left the parent data, at nest t = ',t
+          print *,'    nest, parent coords:  x = ',nest_x0+rx-ngxy*dx,' to ',nest_x0+rx+(maxx-minx)+ngxy*dx
+          print *,'                          y = ',nest_y0+ry-ngxy*dy,' to ',nest_y0+ry+(maxy-miny)+ngxy*dy
+          print *,'    parent data:          x = ',pxh(1),' to ',pxh(pnx)
+          print *,'                          y = ',pyh(1),' to ',pyh(pny)
+          if( ext_read.eq.1 )then
+            print *,'    (increase ext_margin) '
+          else
+            print *,'    (enlarge nest_wx1..nest_wy2 in the parent run) '
+          endif
+          print *
+        endif
+        call stopcm1
+      endif
+      curx = rx
+      cury = ry
+      curum = umove
+      curvm = vmove
+      posset = .true.
+
+      ! loaded records:  still inside the stored regions (all processors)?
+      cov = .true.
+      do s=1,nslot
+        if( srec(s).gt.0 ) cov = cov .and. covered(s)
+      enddo
+#ifdef MPI
+      call MPI_ALLREDUCE(MPI_IN_PLACE,cov,1,MPI_LOGICAL,MPI_LAND,MPI_COMM_WORLD,ierr)
+#endif
+      do s=1,nslot
+        if( srec(s).gt.0 )then
+          if( cov )then
+            call reinterp(s)
+          else
+            call load_rec(srec(s),s)
+          endif
+        endif
+      enddo
+
+      end subroutine reposition
+
+!-----------------------------------------------------------------------
+!  Parent index ranges (scalar points) needed by the current weights:
+!  m = processor's part of the nest, w/e/s/n = boundary-face strips
+
+      subroutine need_ranges(c,i1,i2,j1,j2)
+
+      character(len=1), intent(in) :: c
+      integer, intent(out) :: i1,i2,j1,j2
+
+      if( c.eq.'w' .or. c.eq.'e' )then
+        if( c.eq.'w' )then
+          i1 = ixbw(1)
+        else
+          i1 = ixbe(1)
+        endif
+        i2 = i1
+        j1 = minval(jys)
+        j2 = maxval(jys)+1
+      elseif( c.eq.'s' .or. c.eq.'n' )then
+        if( c.eq.'s' )then
+          j1 = jybs(1)
+        else
+          j1 = jybn(1)
+        endif
+        j2 = j1
+        i1 = minval(ixs)
+        i2 = maxval(ixs)+1
+      else
+        i1 = min( minval(ixs) , minval(ixu) )
+        i2 = max( maxval(ixs)+1 , maxval(ixu) )
+        j1 = min( minval(jys) , minval(jyv) )
+        j2 = max( maxval(jys)+1 , maxval(jyv) )
+      endif
+
+      end subroutine need_ranges
+
+      logical function covered(s)
+      integer, intent(in) :: s
+      covered = cov1(rgm(s),'m') .and. cov1(rgw(s),'w') .and. cov1(rge(s),'e') .and.  &
+                cov1(rgs(s),'s') .and. cov1(rgn(s),'n')
+      end function covered
+
+      logical function cov1(g,c)
+      type(preg), intent(in) :: g
+      character(len=1), intent(in) :: c
+      integer :: i1,i2,j1,j2
+      call need_ranges(c,i1,i2,j1,j2)
+      cov1 = ( i1.ge.g%i1 .and. i2.le.g%i2 .and. j1.ge.g%j1 .and. j2.le.g%j2 )
+      end function cov1
+
+      subroutine set_region(g,c)
+      ! stored range:  the needed range plus the margin
+      type(preg), intent(inout) :: g
+      character(len=1), intent(in) :: c
+      integer :: i1,i2,j1,j2
+      call need_ranges(c,i1,i2,j1,j2)
+      g%i1 = max(1,i1-pmg)
+      g%i2 = min(pnx,i2+pmg)
+      g%j1 = max(1,j1-pmg)
+      g%j2 = min(pny,j2+pmg)
+      if( allocated(g%u) ) deallocate( g%u )
+      if( allocated(g%v) ) deallocate( g%v )
+      if( allocated(g%w) ) deallocate( g%w )
+      if( allocated(g%t) ) deallocate( g%t )
+      if( allocated(g%p) ) deallocate( g%p )
+      if( allocated(g%k) ) deallocate( g%k )
+      if( allocated(g%q) ) deallocate( g%q )
+      end subroutine set_region
+
+!-----------------------------------------------------------------------
+!  Moving nest:  interpolate the stored parent record of slot s to the
+!  nest grid (current weights), winds relative to the nest
+
+      subroutine reinterp(s)
+
+      integer, intent(in) :: s
+      integer :: n,r,i,j
+      real, dimension(nk) :: zero,addu,addv
+
+      r = srec(s)
+      zero = 0.0
+      addu = pumr(r) - umove
+      addv = pvmr(r) - vmove
+
+      associate( g => rgm(s) )
+      call interpr(g%u,g%i1,g%i2+1,g%j1,g%j2,pnz,bu(ib,jb,1,s),ib,ie+1,jb,je,nk,ixu,wxu,jys,wys,kzs,wzs,addu)
+      call interpr(g%v,g%i1,g%i2,g%j1,g%j2+1,pnz,bv(ib,jb,1,s),ib,ie,jb,je+1,nk,ixs,wxs,jyv,wyv,kzs,wzs,addv)
+      call interpr(g%w,g%i1,g%i2,g%j1,g%j2,pnz+1,bw(ib,jb,1,s),ib,ie,jb,je,nk+1,ixs,wxs,jys,wys,kzw,wzw,(/zero,0.0/))
+      do j=jb,je
+      do i=ib,ie
+        bw(i,j,1,s) = 0.0
+        bw(i,j,nk+1,s) = 0.0
+      enddo
+      enddo
+      if( tkehas )then
+        call interpr(g%k,g%i1,g%i2,g%j1,g%j2,pnz+1,bk(ib,jb,1,s),ib,ie,jb,je,nk+1,ixs,wxs,jys,wys,kzw,wzw,(/zero,0.0/))
+      endif
+      call interpr(g%t,g%i1,g%i2,g%j1,g%j2,pnz,bt(ib,jb,1,s),ib,ie,jb,je,nk,ixs,wxs,jys,wys,kzs,wzs,dth)
+      call interpr(g%p,g%i1,g%i2,g%j1,g%j2,pnz,bp(ib,jb,1,s),ib,ie,jb,je,nk,ixs,wxs,jys,wys,kzs,wzs,dpi)
+      do n=1,numq
+        if( qhas(n) )then
+          call interpr(g%q(:,:,:,n),g%i1,g%i2,g%j1,g%j2,pnz,bq(ib,jb,1,n,s),ib,ie,jb,je,nk,ixs,wxs,jys,wys,kzs,wzs,zero)
+        endif
+      enddo
+      end associate
+
+      call interpr(rgw(s)%u,rgw(s)%i1,rgw(s)%i2+1,rgw(s)%j1,rgw(s)%j2,pnz,bnw(jb,1,s),1,1,jb,je,nk,ixbw,wxbw,jys,wys,kzs,wzs,addu)
+      call interpr(rge(s)%u,rge(s)%i1,rge(s)%i2+1,rge(s)%j1,rge(s)%j2,pnz,bne(jb,1,s),1,1,jb,je,nk,ixbe,wxbe,jys,wys,kzs,wzs,addu)
+      call interpr(rgs(s)%v,rgs(s)%i1,rgs(s)%i2,rgs(s)%j1,rgs(s)%j2+1,pnz,bns(ib,1,s),ib,ie,1,1,nk,ixs,wxs,jybs,wybs,kzs,wzs,addv)
+      call interpr(rgn(s)%v,rgn(s)%i1,rgn(s)%i2,rgn(s)%j1,rgn(s)%j2+1,pnz,bnn(ib,1,s),ib,ie,1,1,nk,ixs,wxs,jybn,wybn,kzs,wzs,addv)
+
+      end subroutine reinterp
+
+!-----------------------------------------------------------------------
+!  As interp3, from a stored region a(ia1:ia2,ja1:ja2,n3) (parent indices)
+
+      subroutine interpr(a,ia1,ia2,ja1,ja2,n3,b,i1,i2,j1,j2,nko,ix,wx,jy,wy,kz,wz,add)
+
+      integer, intent(in) :: ia1,ia2,ja1,ja2,n3,i1,i2,j1,j2,nko
+      real, intent(in), dimension(ia1:ia2,ja1:ja2,n3) :: a
+      real, intent(out), dimension(i1:i2,j1:j2,nko) :: b
+      integer, intent(in), dimension(i1:i2) :: ix
+      integer, intent(in), dimension(j1:j2) :: jy
+      integer, intent(in), dimension(nko) :: kz
+      real, intent(in), dimension(i1:i2) :: wx
+      real, intent(in), dimension(j1:j2) :: wy
+      real, intent(in), dimension(nko) :: wz,add
+
+      integer :: i,j,k,ii,jj,kk
+      real :: fx,fy,fz,c0,c1
+
+      do k=1,nko
+        kk = kz(k)
+        fz = wz(k)
+        do j=j1,j2
+          jj = jy(j)
+          fy = wy(j)
+          do i=i1,i2
+            ii = ix(i)
+            fx = wx(i)
+            c0 = (1.0-fy)*((1.0-fx)*a(ii,jj  ,kk  )+fx*a(ii+1,jj  ,kk  ))   &
+                +     fy *((1.0-fx)*a(ii,jj+1,kk  )+fx*a(ii+1,jj+1,kk  ))
+            c1 = (1.0-fy)*((1.0-fx)*a(ii,jj  ,kk+1)+fx*a(ii+1,jj  ,kk+1))   &
+                +     fy *((1.0-fx)*a(ii,jj+1,kk+1)+fx*a(ii+1,jj+1,kk+1))
+            b(i,j,k) = ((1.0-fz)*c0+fz*c1)+add(k)
+          enddo
+        enddo
+      enddo
+
+      end subroutine interpr
+
+!-----------------------------------------------------------------------
+!  Make sure the parent records that bracket [t1,t2] (nest time) are
+!  loaded.  dlx,dly:  the nest's total displacement at t1 (domainlocx,y;
+!  used by a moving nest)
+
+      subroutine nest_need(t1,t2,dlx,dly)
+
+      double precision, intent(in) :: t1,t2,dlx,dly
 
       double precision :: tp1,tp2
       integer :: r,r1,r2,s
@@ -913,6 +1441,8 @@
       do s=1,nslot
         if( srec(s).gt.0 .and. (srec(s).lt.r1 .or. srec(s).gt.r2) ) srec(s) = 0
       enddo
+      ! a moving nest:  its current position
+      if( nest_moving ) call reposition(t1,dlx,dly)
       do r=r1,r2
         have = .false.
         do s=1,nslot
@@ -956,6 +1486,8 @@
 #ifdef MPI
       call MPI_BCAST(ptime,pnrec,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,ierr)
 #endif
+      call read_motion()
+      call sfc_read_init()
 #endif
       end subroutine reread_times
 
@@ -969,6 +1501,11 @@
       integer :: ncid,n,i,j
       real, allocatable, dimension(:,:,:) :: buf
       real, dimension(nk) :: zero
+
+      if( nest_moving )then
+        call load_rec_mov(r,s)
+        return
+      endif
 
       zero = 0.0
       if( myid.eq.0 )then
@@ -1028,6 +1565,89 @@
       stim(s) = ptime(r)
 
       end subroutine load_rec
+
+!-----------------------------------------------------------------------
+!  Moving nest:  read parent record r, keep the regions this processor
+!  needs (plus the margin) in slot s, and interpolate it
+
+      subroutine load_rec_mov(r,s)
+
+      integer, intent(in) :: r,s
+
+      integer :: ncid,n
+      real, allocatable, dimension(:,:,:) :: buf
+
+      if( myid.eq.0 )then
+#ifdef NETCDF
+        call ncchk( nf90_open(trim(nestrfile),nf90_nowrite,ncid) )
+#endif
+        print *,'  nest_read:  loading parent record ',r,' (t = ',ptime(r),') for the moving nest'
+      endif
+
+      call set_region(rgm(s),'m')
+      call set_region(rgw(s),'w')
+      call set_region(rge(s),'e')
+      call set_region(rgs(s),'s')
+      call set_region(rgn(s),'n')
+
+      associate( g => rgm(s), gw => rgw(s), ge => rge(s), gs => rgs(s), gn => rgn(s) )
+
+      allocate( buf(pnx+1,pny,pnz) )
+      call rdbuf(ncid,'u',r,buf)
+      allocate( g%u(g%i1:g%i2+1,g%j1:g%j2,pnz), gw%u(gw%i1:gw%i2+1,gw%j1:gw%j2,pnz),   &
+                ge%u(ge%i1:ge%i2+1,ge%j1:ge%j2,pnz) )
+      g%u = buf(g%i1:g%i2+1,g%j1:g%j2,:)
+      gw%u = buf(gw%i1:gw%i2+1,gw%j1:gw%j2,:)
+      ge%u = buf(ge%i1:ge%i2+1,ge%j1:ge%j2,:)
+      deallocate( buf )
+
+      allocate( buf(pnx,pny+1,pnz) )
+      call rdbuf(ncid,'v',r,buf)
+      allocate( g%v(g%i1:g%i2,g%j1:g%j2+1,pnz), gs%v(gs%i1:gs%i2,gs%j1:gs%j2+1,pnz),   &
+                gn%v(gn%i1:gn%i2,gn%j1:gn%j2+1,pnz) )
+      g%v = buf(g%i1:g%i2,g%j1:g%j2+1,:)
+      gs%v = buf(gs%i1:gs%i2,gs%j1:gs%j2+1,:)
+      gn%v = buf(gn%i1:gn%i2,gn%j1:gn%j2+1,:)
+      deallocate( buf )
+
+      allocate( buf(pnx,pny,pnz+1) )
+      call rdbuf(ncid,'w',r,buf)
+      allocate( g%w(g%i1:g%i2,g%j1:g%j2,pnz+1) )
+      g%w = buf(g%i1:g%i2,g%j1:g%j2,:)
+      if( tkehas )then
+        call rdbuf(ncid,'tke',r,buf)
+        allocate( g%k(g%i1:g%i2,g%j1:g%j2,pnz+1) )
+        g%k = buf(g%i1:g%i2,g%j1:g%j2,:)
+      endif
+      deallocate( buf )
+
+      allocate( buf(pnx,pny,pnz) )
+      allocate( g%t(g%i1:g%i2,g%j1:g%j2,pnz), g%p(g%i1:g%i2,g%j1:g%j2,pnz),      &
+                g%q(g%i1:g%i2,g%j1:g%j2,pnz,max(1,numq)) )
+      call rdbuf(ncid,'th',r,buf)
+      g%t = buf(g%i1:g%i2,g%j1:g%j2,:)
+      call rdbuf(ncid,'pi',r,buf)
+      g%p = buf(g%i1:g%i2,g%j1:g%j2,:)
+      g%q = 0.0
+      do n=1,numq
+        if( qhas(n) )then
+          call rdbuf(ncid,'q_'//trim(qnm(n)),r,buf)
+          g%q(:,:,:,n) = buf(g%i1:g%i2,g%j1:g%j2,:)
+        endif
+      enddo
+      deallocate( buf )
+
+      end associate
+
+#ifdef NETCDF
+      if( myid.eq.0 ) call ncchk( nf90_close(ncid) )
+#endif
+
+      srec(s) = r
+      stim(s) = ptime(r)
+      call reinterp(s)
+
+      end subroutine load_rec_mov
 
 !-----------------------------------------------------------------------
 
@@ -1202,7 +1822,7 @@
 
       if( nest_read.ne.1 ) return
 
-      call nest_need(0.0d0,0.0d0)
+      call nest_need(0.0d0,0.0d0,0.0d0,0.0d0)
       call tw(0.0d0,sa,sb,a)
 
       do k=1,nk
@@ -1554,6 +2174,41 @@
 
       end subroutine nest_fill_all
 
+!-----------------------------------------------------------------------
+!  Moving nest, after umove,vmove (or the position) changed at the end of
+!  a step:  ghost points at nest time t as on a restart.  With nest_sbc = 2
+!  the scalars at outflow points keep CM1's open-boundary values, so these
+!  are set again first (points that changed from inflow to outflow would
+!  otherwise keep the parent values of the previous fill).
+
+      subroutine nest_refill(t,ua,va,wa,tha,ppi,qa,tkea,u3d,v3d,w3d,th3d,pp3d,q3d,tke3d)
+
+      use bc_module, only : bcs,bcw
+
+      double precision, intent(in) :: t
+      real, intent(inout), dimension(ib:ie+1,jb:je,kb:ke) :: ua,u3d
+      real, intent(inout), dimension(ib:ie,jb:je+1,kb:ke) :: va,v3d
+      real, intent(inout), dimension(ib:ie,jb:je,kb:ke+1) :: wa,w3d
+      real, intent(inout), dimension(ib:ie,jb:je,kb:ke) :: tha,ppi,th3d,pp3d
+      real, intent(inout), dimension(ibm:iem,jbm:jem,kbm:kem,numq) :: qa,q3d
+      real, intent(inout), dimension(ibt:iet,jbt:jet,kbt:ket) :: tkea,tke3d
+
+      integer :: n
+
+      if( nest_read.ne.1 ) return
+      if( nest_sbc.ge.2 )then
+        call bcs(th3d)
+        if( imoist.eq.1 )then
+          do n=1,numq
+            if( qhas(n) ) call bcs(q3d(ibm,jbm,kbm,n))
+          enddo
+        endif
+        if( tkehas ) call bcw(tke3d,1)
+      endif
+      call nest_fill_all(t,ua,va,wa,tha,ppi,qa,tkea,u3d,v3d,w3d,th3d,pp3d,q3d,tke3d)
+
+      end subroutine nest_refill
+
       subroutine copy_ghost(src,dst,i1,i2,j1,j2,k1,k2,su,sv,nkv)
       ! the lateral-boundary ghost points set by nest_ghost_* (su,sv = 1
       ! for u,v staggering, which includes the boundary faces)
@@ -1770,5 +2425,654 @@
       call ncchk( nf90_get_var(ncid,vid,a) )
       end subroutine getv
 #endif
+
+!-----------------------------------------------------------------------
+!-----------------------------------------------------------------------
+!  Surface fields of a moving domain (sfc_shift) and from the parent
+!-----------------------------------------------------------------------
+
+      subroutine sfc_shift_init(dlx,dly)
+      ! shifts done so far:  the nearest whole number of cells moved
+      double precision, intent(in) :: dlx,dly
+      if( shinit ) return
+      nshx = nint( dlx/dble(dx) )
+      nshy = nint( dly/dble(dy) )
+      shinit = .true.
+      end subroutine sfc_shift_init
+
+!-----------------------------------------------------------------------
+!  Reader:  the surface fields in the parent file (header, and the
+!  surface offsets of every record;  again when the file grows)
+
+      subroutine sfc_read_init()
+
+      integer :: ncid,vid,did,att,stat
+      logical :: hoff
+#ifdef MPI
+      integer :: ierr
+#endif
+
+      hoff = .false.
+#ifdef NETCDF
+      if( myid.eq.0 )then
+        call ncchk( nf90_open(trim(nestrfile),nf90_nowrite,ncid) )
+        psfc = ( nf90_inq_varid(ncid,'sfc_tsk',vid).eq.nf90_noerr )
+        if( psfc )then
+          att = 0
+          stat = nf90_get_att(ncid,nf90_global,'sfc_landonly',att)
+          plandonly = ( att.eq.1 )
+          phtsl = ( nf90_inq_varid(ncid,'sfc_tslb',vid).eq.nf90_noerr )
+          pnsl = 0
+          if( phtsl )then
+            call ncchk( nf90_inq_dimid(ncid,'nsoil',did) )
+            call ncchk( nf90_inquire_dimension(ncid,did,len=pnsl) )
+          endif
+          phmav = ( nf90_inq_varid(ncid,'sfc_mavail',vid).eq.nf90_noerr )
+          phznt = ( nf90_inq_varid(ncid,'sfc_znt',vid).eq.nf90_noerr )
+          phtab = ( nf90_inq_varid(ncid,'sfc_emiss',vid).eq.nf90_noerr )
+          hoff = ( nf90_inq_varid(ncid,'sfc_offx',vid).eq.nf90_noerr )
+        endif
+        if( allocated(psox) ) deallocate( psox, psoy )
+        allocate( psox(pnrec), psoy(pnrec) )
+        psox = 0.0d0
+        psoy = 0.0d0
+        if( hoff )then
+          call ncchk( nf90_inq_varid(ncid,'sfc_offx',vid) )
+          call ncchk( nf90_get_var(ncid,vid,psox,start=(/1/),count=(/pnrec/)) )
+          call ncchk( nf90_inq_varid(ncid,'sfc_offy',vid) )
+          call ncchk( nf90_get_var(ncid,vid,psoy,start=(/1/),count=(/pnrec/)) )
+        endif
+        call ncchk( nf90_close(ncid) )
+      endif
+#endif
+#ifdef MPI
+      call MPI_BCAST(psfc     ,1,MPI_LOGICAL,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(plandonly,1,MPI_LOGICAL,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(phtsl    ,1,MPI_LOGICAL,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(phmav    ,1,MPI_LOGICAL,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(phznt    ,1,MPI_LOGICAL,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(phtab    ,1,MPI_LOGICAL,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(pnsl     ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+      if( myid.ne.0 )then
+        if( allocated(psox) ) deallocate( psox, psoy )
+        allocate( psox(pnrec), psoy(pnrec) )
+      endif
+      call MPI_BCAST(psox,pnrec,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(psoy,pnrec,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,ierr)
+#endif
+
+      end subroutine sfc_read_init
+
+!-----------------------------------------------------------------------
+!  Reader:  the surface fields of parent record r into cache entry k
+
+      subroutine sfc_load(r,k)
+
+      integer, intent(in) :: r,k
+      integer :: ncid
+
+      associate( c => sc(k) )
+      if( .not. allocated(c%tsk) )then
+        allocate( c%tsk(pnx,pny), c%tmn(pnx,pny), c%xl(pnx,pny), c%lu(pnx,pny), c%mav(pnx,pny),  &
+                  c%znt(pnx,pny), c%emi(pnx,pny), c%thc(pnx,pny), c%alb(pnx,pny),               &
+                  c%tsl(pnx,pny,max(1,pnsl)) )
+        c%mav = 0.0
+        c%znt = 0.0
+        c%emi = 0.0
+        c%thc = 0.0
+        c%alb = 0.0
+        c%tsl = 0.0
+      endif
+#ifdef NETCDF
+      if( myid.eq.0 ) call ncchk( nf90_open(trim(nestrfile),nf90_nowrite,ncid) )
+      call get2('sfc_tsk',c%tsk)
+      call get2('sfc_tmn',c%tmn)
+      call get2('sfc_xland',c%xl)
+      call get2('sfc_lu',c%lu)
+      if( phmav ) call get2('sfc_mavail',c%mav)
+      if( phznt ) call get2('sfc_znt',c%znt)
+      if( phtab )then
+        call get2('sfc_emiss',c%emi)
+        call get2('sfc_thc',c%thc)
+        call get2('sfc_albd',c%alb)
+      endif
+      if( phtsl )then
+        if( myid.eq.0 ) call ncchk( nf90_get_var(ncid,vidof('sfc_tslb'),c%tsl,start=(/1,1,1,r/),count=(/pnx,pny,pnsl,1/)) )
+        call bc2(c%tsl,pnx*pny*pnsl)
+      endif
+      if( myid.eq.0 ) call ncchk( nf90_close(ncid) )
+#endif
+      c%r = r
+      end associate
+
+      contains
+
+        subroutine get2(name,f)
+        character(len=*), intent(in) :: name
+        real, intent(inout), dimension(pnx,pny) :: f
+#ifdef NETCDF
+        if( myid.eq.0 ) call ncchk( nf90_get_var(ncid,vidof(name),f,start=(/1,1,r/),count=(/pnx,pny,1/)) )
+#endif
+        call bc2(f,pnx*pny)
+        end subroutine get2
+
+        integer function vidof(name)
+        character(len=*), intent(in) :: name
+#ifdef NETCDF
+        call ncchk( nf90_inq_varid(ncid,name,vidof) )
+#endif
+        end function vidof
+
+        subroutine bc2(f,n)
+        integer, intent(in) :: n
+        real, intent(inout), dimension(n) :: f
+#ifdef MPI
+        integer :: ierr
+        call MPI_BCAST(f,n,MPI_REAL,0,MPI_COMM_WORLD,ierr)
+#endif
+        end subroutine bc2
+
+      end subroutine sfc_load
+
+!-----------------------------------------------------------------------
+!  Reader:  the parent records around nest time t (all processors)
+
+      subroutine sfc_prepare(t,r1,r2,k1,k2,a)
+
+      double precision, intent(in) :: t
+      integer, intent(out) :: r1,r2,k1,k2
+      real, intent(out) :: a
+      double precision :: tp
+      integer :: r
+
+      tp = t0+t
+      if( tp.gt.ptime(pnrec)+teps ) call reread_times()
+      r1 = 1
+      do r=1,pnrec
+        if( ptime(r).le.tp+teps ) r1 = r
+      enddo
+      r2 = min(r1+1,pnrec)
+      a = 0.0
+      if( r2.gt.r1 ) a = real( max(0.0d0,min(1.0d0,(tp-ptime(r1))/(ptime(r2)-ptime(r1)))) )
+      call need(r1,r2,k1)
+      call need(r2,r1,k2)
+
+      contains
+
+        subroutine need(r,other,k)
+        integer, intent(in) :: r,other
+        integer, intent(out) :: k
+        if( sc(1)%r.eq.r )then
+          k = 1
+        elseif( sc(2)%r.eq.r )then
+          k = 2
+        else
+          k = 1
+          if( sc(1)%r.eq.other ) k = 2
+          call sfc_load(r,k)
+        endif
+        end subroutine need
+
+      end subroutine sfc_prepare
+
+!-----------------------------------------------------------------------
+!  Surface fields at the points (ic(m),jc(m)), m=1,n, from the parent at
+!  nest time t (the ground under the points, given the shifts nshx,nshy).
+!  Collective (all processors call it, n may be 0).
+
+      subroutine sfc_fill(t,n,ic,jc,nsl,tsk,tmn,tslb,xland,lu_index,mavail,znt,emiss,thc,albd)
+
+      use init_surface_module, only : getlanduse
+
+      double precision, intent(in) :: t
+      integer, intent(in) :: n,nsl
+      integer, intent(in), dimension(max(1,n)) :: ic,jc
+      real, intent(inout), dimension(ib:ie,jb:je) :: tsk,xland,znt,tmn,mavail,emiss,thc,albd
+      real, intent(inout), dimension(ib:ie,jb:je,nsl) :: tslb
+      integer, intent(inout), dimension(ib:ie,jb:je) :: lu_index
+
+      integer :: r1,r2,k1,k2,kc,m,i,j,l,ii,jj,in,jn
+      real :: a,wi,wj
+      double precision :: gx,gy,dp0x,dp0y
+      real, dimension(max(1,n)) :: vtsk,vtmn,vxl,vlu,vmav,vznt,vemi,vthc,valb
+      real, dimension(max(1,n),max(1,pnsl)) :: vtsl
+      integer, dimension(max(1,n),1) :: tlu
+      real, dimension(max(1,n),1) :: txl,tem,tth,tal,tzn,tmv
+      real, dimension(nsl) :: zsl
+      logical :: land
+
+      call sfc_prepare(t,r1,r2,k1,k2,a)
+      kc = k1
+      if( a.ge.0.5 ) kc = k2
+      dp0x = pdisp(t0,pdlx,pumr)
+      dp0y = pdisp(t0,pdly,pvmr)
+
+      do m=1,n
+        i = ic(m)
+        j = jc(m)
+        ! the ground under point (i,j):  parent coordinates plus the
+        ! parent's displacement
+        gx = dble(nest_x0)+(dble(cxh(i))-xorg)+dble(dx)*dble(nshx)+dp0x
+        gy = dble(nest_y0)+(dble(cyh(j))-yorg)+dble(dy)*dble(nshy)+dp0y
+        vtsk(m) = 0.0
+        vtmn(m) = 0.0
+        vmav(m) = 0.0
+        vznt(m) = 0.0
+        vtsl(m,:) = 0.0
+        call smp(k1,r1,1.0-a)
+        if( r2.ne.r1 ) call smp(k2,r2,a)
+      enddo
+
+      ! land-use table (season):  for external data, and for files without
+      ! emissivity etc.
+      if( plandonly .or. (.not. phtab) )then
+        do m=1,n
+          tlu(m,1) = nint(vlu(m))
+          if( vxl(m).gt.1.5 ) tlu(m,1) = 16
+        enddo
+        call getlanduse(season,myid,1,n,1,1,1,n,1,1,tlu,txl,tem,tth,tal,tzn,tmv)
+      endif
+
+      ! CM1 slab levels (as in init_surface)
+      zsl(1) = 0.005
+      do l=2,nsl
+        zsl(l) = zsl(l-1) + 0.005*(2.0**(l-2)) + 0.005*(2.0**(l-1))
+      enddo
+
+      do m=1,n
+        i = ic(m)
+        j = jc(m)
+        tsk(i,j) = vtsk(m)
+        IF( plandonly )THEN
+          ! external data (as ext_sfc_land, getlanduse, ext_sfc_soil)
+          lu_index(i,j) = tlu(m,1)
+          xland(i,j) = txl(m,1)
+          emiss(i,j) = tem(m,1)
+          thc(i,j) = tth(m,1)
+          albd(i,j) = tal(m,1)
+          znt(i,j) = tzn(m,1)
+          mavail(i,j) = tmv(m,1)
+          land = ( xland(i,j).lt.1.5 )
+          if( land )then
+            if( phmav ) mavail(i,j) = max(0.0,min(1.0,vmav(m)))
+            if( phznt ) znt(i,j) = max(1.0e-5,vznt(m))
+            tmn(i,j) = vtmn(m)
+          else
+            tmn(i,j) = tsk(i,j)
+          endif
+          if( land .and. phtsl .and. pnsl.eq.nsl )then
+            do l=1,nsl
+              tslb(i,j,l) = vtsl(m,l)
+            enddo
+          else
+            call linprof()
+          endif
+        ELSE
+          ! a CM1 parent
+          tmn(i,j) = vtmn(m)
+          xland(i,j) = vxl(m)
+          lu_index(i,j) = nint(vlu(m))
+          if( phmav ) mavail(i,j) = vmav(m)
+          if( phznt ) znt(i,j) = vznt(m)
+          if( phtab )then
+            emiss(i,j) = vemi(m)
+            thc(i,j) = vthc(m)
+            albd(i,j) = valb(m)
+          else
+            emiss(i,j) = tem(m,1)
+            thc(i,j) = tth(m,1)
+            albd(i,j) = tal(m,1)
+            if( .not. phmav ) mavail(i,j) = tmv(m,1)
+            if( .not. phznt ) znt(i,j) = tzn(m,1)
+          endif
+          if( phtsl .and. pnsl.eq.nsl )then
+            do l=1,nsl
+              tslb(i,j,l) = vtsl(m,l)
+            enddo
+          else
+            call linprof()
+          endif
+        ENDIF
+      enddo
+
+      contains
+
+        subroutine smp(k,r,wt)
+        ! add record r (cache entry k) with weight wt;  the categorical
+        ! fields from the record nearest in time (kc)
+        integer, intent(in) :: k,r
+        real, intent(in) :: wt
+        call locate(pxh,pnx,gx-psox(r),ii,wi)
+        call locate(pyh,pny,gy-psoy(r),jj,wj)
+        in = ii
+        if( wi.ge.0.5 ) in = ii+1
+        jn = jj
+        if( wj.ge.0.5 ) jn = jj+1
+        associate( c => sc(k) )
+        vtsk(m) = vtsk(m) + wt*bl(c%tsk)
+        vtmn(m) = vtmn(m) + wt*bl(c%tmn)
+        if( phmav ) vmav(m) = vmav(m) + wt*bl(c%mav)
+        if( phznt ) vznt(m) = vznt(m) + wt*bl(c%znt)
+        if( phtsl )then
+          do l=1,pnsl
+            vtsl(m,l) = vtsl(m,l) + wt*bl(c%tsl(:,:,l))
+          enddo
+        endif
+        if( k.eq.kc )then
+          vxl(m) = c%xl(in,jn)
+          vlu(m) = c%lu(in,jn)
+          vemi(m) = c%emi(in,jn)
+          vthc(m) = c%thc(in,jn)
+          valb(m) = c%alb(in,jn)
+        endif
+        end associate
+        end subroutine smp
+
+        real function bl(f)
+        real, intent(in), dimension(pnx,pny) :: f
+        bl = (1.0-wj)*((1.0-wi)*f(ii,jj  )+wi*f(ii+1,jj  ))   &
+            +     wj *((1.0-wi)*f(ii,jj+1)+wi*f(ii+1,jj+1))
+        end function bl
+
+        subroutine linprof()
+        ! soil profile between the skin and deep temperatures (init_surface)
+        do l=1,nsl
+          tslb(i,j,l) = ( tsk(i,j)*(zsl(nsl)-zsl(l)) + tmn(i,j)*(zsl(l)-zsl(1)) )/(zsl(nsl)-zsl(1))
+        enddo
+        end subroutine linprof
+
+      end subroutine sfc_fill
+
+      subroutine locate(p,np,x,i,w)
+      ! p(i) <= x <= p(i+1), w = weight of p(i+1);  clamped at the ends
+      integer, intent(in) :: np
+      real, intent(in), dimension(np) :: p
+      double precision, intent(in) :: x
+      integer, intent(out) :: i
+      real, intent(out) :: w
+      integer :: lo,hi,mid
+      if( x.le.dble(p(1)) )then
+        i = 1
+        w = 0.0
+      elseif( x.ge.dble(p(np)) )then
+        i = np-1
+        w = 1.0
+      else
+        lo = 1
+        hi = np
+        do while( hi-lo.gt.1 )
+          mid = (lo+hi)/2
+          if( dble(p(mid)).le.x )then
+            lo = mid
+          else
+            hi = mid
+          endif
+        enddo
+        i = lo
+        w = real( (x-dble(p(i)))/(dble(p(i+1))-dble(p(i))) )
+      endif
+      end subroutine locate
+
+!-----------------------------------------------------------------------
+!  Nest (nest_sfc = 1):  initial surface fields from the parent
+
+      subroutine nest_sfc_ic(nsl,tsk,tmn,tslb,xland,lu_index,mavail,znt,emiss,thc,albd)
+
+      integer, intent(in) :: nsl
+      real, intent(inout), dimension(ib:ie,jb:je) :: tsk,xland,znt,tmn,mavail,emiss,thc,albd
+      real, intent(inout), dimension(ib:ie,jb:je,nsl) :: tslb
+      integer, intent(inout), dimension(ib:ie,jb:je) :: lu_index
+
+      integer :: n,i,j
+      integer, allocatable, dimension(:) :: ic,jc
+
+      if( nest_read.ne.1 .or. ext_read.eq.1 .or. nest_sfc.ne.1 .or. sfcmodel.lt.1 ) return
+      if( .not. psfc )then
+        if(myid.eq.0) print *,'  nest_read:  no surface fields in the parent data;  the nest sets its own (nest_sfc) '
+        return
+      endif
+      allocate( ic((ie-ib+1)*(je-jb+1)), jc((ie-ib+1)*(je-jb+1)) )
+      n = 0
+      do j=jb,je
+      do i=ib,ie
+        n = n+1
+        ic(n) = i
+        jc(n) = j
+      enddo
+      enddo
+      nshx = 0
+      nshy = 0
+      call sfc_fill(0.0d0,n,ic,jc,nsl,tsk,tmn,tslb,xland,lu_index,mavail,znt,emiss,thc,albd)
+      deallocate( ic, jc )
+      if(myid.eq.0) print *,'  nest_read:  initial surface fields from the parent (nest_sfc = 1) '
+
+      end subroutine nest_sfc_ic
+
+!-----------------------------------------------------------------------
+!  Moving domain (sfc_shift):  at the end of a time step, shift the
+!  surface fields by whole cells when the domain has moved to the next
+!  cell (nearest whole number of cells moved since t=0), and fill the
+!  uncovered row/column from the parent or external data (else from the
+!  neighbouring cell).  Collective.
+
+      subroutine nest_sfc_move(t,dlx,dly,nsl,tsk,tmn,tslb,xland,lu_index,mavail,znt,emiss,thc,albd, &
+                               ust,qsfc,hfx,qfx,tml,t0ml,hml,h0ml,huml,hvml)
+
+      double precision, intent(in) :: t,dlx,dly
+      integer, intent(in) :: nsl
+      real, intent(inout), dimension(ib:ie,jb:je) :: tsk,xland,znt,ust,tmn,mavail,emiss,thc,albd,  &
+                                                     qsfc,hfx,qfx
+      real, intent(inout), dimension(ib:ie,jb:je,nsl) :: tslb
+      integer, intent(inout), dimension(ib:ie,jb:je) :: lu_index
+      real, intent(inout), dimension(ibl:iel,jbl:jel) :: tml,t0ml,hml,h0ml,huml,hvml
+
+      integer :: tx,ty,sx,sy,n,i,j,l
+      logical :: src
+      real, allocatable, dimension(:,:) :: rlu
+      integer, allocatable, dimension(:) :: ic,jc
+
+      if( .not. sfc_shift ) return
+      call sfc_shift_init(dlx,dly)
+      tx = nint( dlx/dble(dx) )
+      ty = nint( dly/dble(dy) )
+      if( tx.eq.nshx .and. ty.eq.nshy ) return
+
+      src = psfc .and. ( ext_read.eq.1 .or. nest_sfc.eq.1 )
+      allocate( rlu(ib:ie,jb:je), ic(max(ni,nj)), jc(max(ni,nj)) )
+
+      do while( tx.ne.nshx .or. ty.ne.nshy )
+        sx = 0
+        sy = 0
+        if( tx.ne.nshx )then
+          sx = sign(1,tx-nshx)
+        else
+          sy = sign(1,ty-nshy)
+        endif
+        call shift_all(sx,sy)
+        nshx = nshx+sx
+        nshy = nshy+sy
+        ! the uncovered column/row (processors at that boundary)
+        n = 0
+        if( sx.eq.1 .and. ibe.eq.1 ) call col(ni)
+        if( sx.eq.-1 .and. ibw.eq.1 ) call col(1)
+        if( sy.eq.1 .and. ibn.eq.1 ) call row(nj)
+        if( sy.eq.-1 .and. ibs.eq.1 ) call row(1)
+        if( src ) call sfc_fill(t,n,ic,jc,nsl,tsk,tmn,tslb,xland,lu_index,mavail,znt,emiss,thc,albd)
+      enddo
+
+      ! halo points from the neighbouring processors
+      call exch2(tsk)
+      call exch2(xland)
+      call exch2(znt)
+      call exch2(ust)
+      call exch2(tmn)
+      call exch2(mavail)
+      call exch2(emiss)
+      call exch2(thc)
+      call exch2(albd)
+      call exch2(qsfc)
+      call exch2(hfx)
+      call exch2(qfx)
+      do l=1,nsl
+        call exch2(tslb(ib,jb,l))
+      enddo
+      rlu = real(lu_index)
+      call exch2(rlu)
+      lu_index = nint(rlu)
+      if( oceanmodel.eq.2 )then
+        call exch2(tml)
+        call exch2(t0ml)
+        call exch2(hml)
+        call exch2(h0ml)
+        call exch2(huml)
+        call exch2(hvml)
+      endif
+
+      deallocate( rlu, ic, jc )
+
+      contains
+
+        subroutine col(i0)
+        integer, intent(in) :: i0
+        do j=1,nj
+          n = n+1
+          ic(n) = i0
+          jc(n) = j
+        enddo
+        end subroutine col
+
+        subroutine row(j0)
+        integer, intent(in) :: j0
+        do i=1,ni
+          n = n+1
+          ic(n) = i
+          jc(n) = j0
+        enddo
+        end subroutine row
+
+        subroutine shift_all(sx,sy)
+        integer, intent(in) :: sx,sy
+        call shift2(tsk,sx,sy)
+        call shift2(xland,sx,sy)
+        call shift2(znt,sx,sy)
+        call shift2(ust,sx,sy)
+        call shift2(tmn,sx,sy)
+        call shift2(mavail,sx,sy)
+        call shift2(emiss,sx,sy)
+        call shift2(thc,sx,sy)
+        call shift2(albd,sx,sy)
+        call shift2(qsfc,sx,sy)
+        call shift2(hfx,sx,sy)
+        call shift2(qfx,sx,sy)
+        do l=1,nsl
+          call shift2(tslb(ib,jb,l),sx,sy)
+        enddo
+        rlu = real(lu_index)
+        call shift2(rlu,sx,sy)
+        lu_index = nint(rlu)
+        if( oceanmodel.eq.2 )then
+          call shift2(tml,sx,sy)
+          call shift2(t0ml,sx,sy)
+          call shift2(hml,sx,sy)
+          call shift2(h0ml,sx,sy)
+          call shift2(huml,sx,sy)
+          call shift2(hvml,sx,sy)
+        endif
+        end subroutine shift_all
+
+      end subroutine nest_sfc_move
+
+!-----------------------------------------------------------------------
+!  Shift a surface field by one cell:  sx = 1, a(i) = a(i+1) (the domain
+!  moved +x over the ground);  at an outer boundary the edge value is
+!  kept (sfc_fill may set it)
+
+      subroutine shift2(a,sx,sy)
+
+      real, intent(inout), dimension(ib:ie,jb:je) :: a
+      integer, intent(in) :: sx,sy
+      integer :: i,j,i2,j2
+
+      call exch2(a)
+      i2 = ni
+      if( ibe.eq.1 ) i2 = ni-1
+      j2 = nj
+      if( ibn.eq.1 ) j2 = nj-1
+      if( sx.eq.1 )then
+        do j=1,nj
+        do i=1,i2
+          a(i,j) = a(i+1,j)
+        enddo
+        enddo
+      elseif( sx.eq.-1 )then
+        do j=1,nj
+          do i=ni,2,-1
+            a(i,j) = a(i-1,j)
+          enddo
+          if( ibw.ne.1 ) a(1,j) = a(0,j)
+        enddo
+      elseif( sy.eq.1 )then
+        do j=1,j2
+        do i=1,ni
+          a(i,j) = a(i,j+1)
+        enddo
+        enddo
+      elseif( sy.eq.-1 )then
+        do j=nj,2,-1
+        do i=1,ni
+          a(i,j) = a(i,j-1)
+        enddo
+        enddo
+        if( ibs.ne.1 )then
+          do i=1,ni
+            a(i,1) = a(i,0)
+          enddo
+        endif
+      endif
+
+      end subroutine shift2
+
+!-----------------------------------------------------------------------
+!  Halo points (ngxy wide) of a 2d field from the neighbouring processors
+!  (outer boundaries:  unchanged)
+
+      subroutine exch2(a)
+
+      real, intent(inout), dimension(ib:ie,jb:je) :: a
+#ifdef MPI
+      integer :: w,e,s,n,ierr,ne,nn
+      real, allocatable, dimension(:) :: sb,rb
+
+      w = mywest
+      e = myeast
+      s = mysouth
+      n = mynorth
+      if( ibw.eq.1 ) w = MPI_PROC_NULL
+      if( ibe.eq.1 ) e = MPI_PROC_NULL
+      if( ibs.eq.1 ) s = MPI_PROC_NULL
+      if( ibn.eq.1 ) n = MPI_PROC_NULL
+
+      ne = ngxy*nj
+      allocate( sb(ne), rb(ne) )
+      sb = reshape( a(1:ngxy,1:nj) , (/ne/) )
+      call MPI_SENDRECV(sb,ne,MPI_REAL,w,401,rb,ne,MPI_REAL,e,401,MPI_COMM_WORLD,MPI_STATUS_IGNORE,ierr)
+      if( e.ne.MPI_PROC_NULL ) a(ni+1:ni+ngxy,1:nj) = reshape( rb , (/ngxy,nj/) )
+      sb = reshape( a(ni-ngxy+1:ni,1:nj) , (/ne/) )
+      call MPI_SENDRECV(sb,ne,MPI_REAL,e,402,rb,ne,MPI_REAL,w,402,MPI_COMM_WORLD,MPI_STATUS_IGNORE,ierr)
+      if( w.ne.MPI_PROC_NULL ) a(1-ngxy:0,1:nj) = reshape( rb , (/ngxy,nj/) )
+      deallocate( sb, rb )
+
+      nn = (ie-ib+1)*ngxy
+      allocate( sb(nn), rb(nn) )
+      sb = reshape( a(ib:ie,1:ngxy) , (/nn/) )
+      call MPI_SENDRECV(sb,nn,MPI_REAL,s,403,rb,nn,MPI_REAL,n,403,MPI_COMM_WORLD,MPI_STATUS_IGNORE,ierr)
+      if( n.ne.MPI_PROC_NULL ) a(ib:ie,nj+1:nj+ngxy) = reshape( rb , (/ie-ib+1,ngxy/) )
+      sb = reshape( a(ib:ie,nj-ngxy+1:nj) , (/nn/) )
+      call MPI_SENDRECV(sb,nn,MPI_REAL,n,404,rb,nn,MPI_REAL,s,404,MPI_COMM_WORLD,MPI_STATUS_IGNORE,ierr)
+      if( s.ne.MPI_PROC_NULL ) a(ib:ie,1-ngxy:0) = reshape( rb , (/ie-ib+1,ngxy/) )
+      deallocate( sb, rb )
+#endif
+
+      end subroutine exch2
 
   END MODULE nest_module

@@ -47,6 +47,7 @@ Steps:
                    'hrrr.20240524.t18z.f29.grib2',  ...
        ext_zflat = 5000.0,
        ext_mavail = 2,                    ! mavail from the external fluxes
+       ext_margin = 0.0,                  ! extra data around a moving domain (m)
      /
 
    The run starts at the first file's time (year ... second are set from
@@ -106,7 +107,7 @@ What it does:
   Variables CM1 needs that the data lack keep CM1's own initial values
   and the usual open-boundary treatment (the log lists them).
 
-  Surface (sfcmodel >= 1), from the first time:  skin temperature
+  Surface (sfcmodel >= 1), at the first time:  skin temperature
   (tsk), land/water (xland), land use (lu_index:  IGBP categories, as in
   HRRR, are mapped to USGS, as in LANDUSE.TBL; water = 16), deep soil
   temperature (tmn, at the bottom of the slab model), soil temperature
@@ -133,6 +134,24 @@ What it does:
   Restarts:  cm1ext.nc is rebuilt from the external files on a restart
   (identically); the surface fields come from the restart file.
 
+  Moving domain:  with imove = 1 and umove/vmove not zero, or automove,
+  the CM1 domain moves over the external data, as a moving nest
+  (README.nest):  the data in cm1ext.nc are fixed to the ground (winds
+  relative to the ground), and the domain starts centred at
+  (ctrlat,ctrlon).  The window of external data is extended by the
+  distance the domain moves at constant umove/vmove over the run (timax,
+  up to the last external time), plus ext_margin (m) on every side.  With
+  automove the path is not known in advance:  set ext_margin to the
+  distance the storm may take the domain (eg 100000.0 for 100 km); the run
+  stops with the numbers if the domain leaves the data.  The window is cut
+  off at the edges of the external grid.  The surface fields follow the
+  ground in whole-cell shifts (README.nest, "Surface fields"); the cells
+  uncovered at the leading edge get the external surface there, with the
+  skin temperature of the external data interpolated in time, and the
+  soil temperatures of the latest external time that has them (HRRR:
+  only the files downloaded with soil fields, see tools/hrrr_download.py
+  --soil-every-hour; WRF:  every time).
+
 -------------------------------------------------------------------------
 Limitations:
 
@@ -142,8 +161,13 @@ Limitations:
   - External TKE (eg MYNN) is not used.
   - Processor 0 reads the external files and writes cm1ext.nc.
   - Soil moisture is held fixed (no land-surface model).
+  - Moving domain:  the surface follows the ground in whole cells (above).
 
 -------------------------------------------------------------------------
-File:  cm1ext.nc has the format of cm1nest.nc (README.nest), plus the
-external terrain height (terrain) and global attributes source, ctrlat,
-ctrlon, zbar, and ext_zflat.
+File:  cm1ext.nc has the format of cm1nest.nc (README.nest), with the
+winds relative to the ground (umove = vmove = 0, no per-record motion),
+plus the external terrain height (terrain) and global attributes source,
+ctrlat, ctrlon, zbar, and ext_zflat;  and (sfcmodel >= 1) the surface
+fields per time (sfc_tsk, sfc_xland, sfc_lu, sfc_tmn, sfc_tslb at the
+CM1 slab levels, sfc_mavail, sfc_znt;  global attribute sfc_landonly = 1:
+the soil fields, mavail and znt apply on land only), for moving domains.

@@ -276,7 +276,7 @@ pdef.o: input.o bc.o comm.o
 pdcomp.o: constants.o input.o poiss.o ib_module.o
 poiss.o: input.o singleton.o
 rad_rrtmgp.o: input.o constants.o module_ra_rrtmg_lw.o
-nest.o: constants.o input.o
+nest.o: constants.o input.o bc.o init_surface.o
 extdata.o: constants.o input.o
 autotrans.o: constants.o input.o misclibs.o bc.o comm.o
 radiation_driver.o: constants.o input.o bc.o radtrns3d.o module_ra_etc.o module_ra_rrtmg_lw.o module_ra_rrtmg_sw.o rad_rrtmgp.o

@@ -813,10 +813,12 @@
             behave the same in time for any dt.  Each update writes a row
             to cm1out_lqg.csv in the run directory.
 
-            Requires imove = 1.  Not available with
-            nest_read or ext_read (yet).  The filter state (X_kal, P_kal,
-            X_lqg) is written to the stats file, netcdf output, and restart
-            files, so a restart continues the tracking.
+            Requires imove = 1.  With nest_read or ext_read the domain
+            moves over the parent (or external) data as a moving nest
+            (README.nest, README.extdata:  set ext_margin).  The filter
+            state (X_kal, P_kal, X_lqg) is written to the stats file,
+            netcdf output, and restart files, so a restart continues the
+            tracking.
 
  lqg_sigv2 - LQG tuning (automove), four REAL values, one per automove
              mode (1, 2, 3, 4):  log10 of the Kalman filter's acceleration
@@ -2398,7 +2400,11 @@
 
   nest_x0, nest_y0
                -  Location (m, parent coordinates) of the southwest
-                  corner of the nest domain.
+                  corner of the nest domain (at the start of the nest
+                  run).  The nest is fixed over the parent when its
+                  umove,vmove equal the parent's (and neither uses
+                  automove); otherwise it moves relative to the parent
+                  (moving nest, see README.nest).
 
   nest_t0      -  Parent time (s) at the start of the nest run.  The
                   initial conditions are the parent fields at this time.
@@ -2419,6 +2425,14 @@
                        pulled toward the coarser parent fields, which
                        otherwise warms an outflowing cold pool across the
                        relaxation zone)
+
+  nest_sfc     -  Surface fields (sfcmodel >= 1) of the nest:
+                  1 = from the parent (cm1nest.nc of a parent with
+                      sfcmodel >= 1), at the start and, for a nest moving
+                      over the ground, for the cells it uncovers
+                      (default; see README.nest, "Surface fields")
+                  0 = the nest's own (initsfc etc.); uncovered cells copy
+                      their neighbours
 
   nest_znudge  -  Nudge every point above this height (m) toward the
                   parent.  0 = no nudging.
@@ -2468,6 +2482,12 @@
                       (HRRR SHTFL LHTFL, 2 m TMP SPFH, surface PRES;
                       WRF HFX LH T2 Q2 PSFC).  Where the fluxes are weak
                       (night, cloudy) it falls back to 1.
+
+  ext_margin   -  Moving domain (imove=1 with umove,vmove, or automove):
+                  extra width (m) of external data kept on every side,
+                  beyond the distance moved at constant umove,vmove.
+                  Needed with automove (eg 100000.0); the run stops if
+                  the domain leaves the data.  Default 0.
 
   The domain is centred at (ctrlat, ctrlon), with x and y along the
   external grid.  The model date and time are set to the first external

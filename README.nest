@@ -40,10 +40,14 @@ Steps:
      iinit = 0,                                 ! (any perturbation is replaced)
 
    plus the nest's own grid (nx, ny, nz, dx, dy, dz, stretching), time
-   step, and physics.  Use the same sounding (isnd), microphysics (ptype),
-   and umove/vmove as the parent.  The nest's domain, including its ghost
-   points, must be inside the parent region; the model stops with the
-   numbers if it is not.  The nest top must not be above the parent top.
+   step, and physics.  Use the same sounding (isnd) and microphysics
+   (ptype) as the parent.  The nest's domain, including its ghost points,
+   must be inside the parent region; the model stops with the numbers if
+   it is not.  The nest top must not be above the parent top.
+
+   With the parent's umove/vmove (and no automove) the nest is fixed over
+   the parent region.  With other values, or automove in the nest or the
+   parent, it moves (below).
 
    The nest's model time starts at 0; the parent time is nest_t0 plus the
    nest model time.  The subgrid-turbulence spin-up ramps (ramp_sgs, and
@@ -108,6 +112,85 @@ What the nest does:
   are bit-for-bit.
 
 -------------------------------------------------------------------------
+Moving nests:
+
+  The nest moves relative to the parent when its umove/vmove differ from
+  the parent's, or when the nest or the parent uses automove (LQG storm
+  centering).  Eg a 200 m nest that follows a storm with automove = 1
+  inside a 1 km parent that does not move, or a CM1 domain moving over
+  HRRR/WRF data (README.extdata).
+
+  The nest point at nest coordinate x (SW corner of the nest at 0) is at
+  parent coordinate
+
+     nest_x0 + x + Dn(t) - ( Dp(nest_t0 + t) - Dp(nest_t0) )
+
+  where Dn is the nest's own displacement since its start (the sum of
+  umove*dt, CM1's domainlocx, which is in the restart files) and Dp the
+  parent's (written per record to cm1nest.nc, linear between records);
+  likewise for y.  So the nest starts at (nest_x0,nest_y0) and moves over
+  the parent data at the difference of the two domain velocities.  As
+  for a fixed nest, parent records are interpolated in time at fixed
+  positions in the parent's frame (so a storm the parent keeps centred
+  is interpolated where it is).  Parent winds are made relative to the
+  nest:  u = u_parent + umove_parent - umove (each record with the
+  parent's umove at that time).
+
+  The nest's position is updated at the start of each time step, and
+  again at the end of the step after automove changes umove/vmove (both
+  as on a restart, so restarts stay bit-for-bit).  Within a step the
+  boundary values are at the position of the start of the step, which
+  lags by (umove - umove_parent)*dt, a small fraction of a grid length.
+
+  The whole path must stay inside the parent region (with the nest's
+  ghost points); the model stops with the numbers when the nest leaves
+  it.  For a nest moving at constant speed relative to the parent, the
+  path over the run is
+
+     x = nest_x0 + (umove - umove_parent)*t  ...  + (maxx - minx)
+
+  Each processor keeps the parent records over its part of the nest plus
+  a margin (about the distance moved over 10 records at 1 m/s, 4 to 24
+  parent points), and reads them again when the nest moves past it.  The
+  extra cost is the interpolation of the two current records to the nest
+  grid every time step.
+
+  Surface fields:  see "Surface fields" below.
+
+  Files written before moving nests existed (no domainlocx variable)
+  are read with the constant umove/vmove of their global attributes.
+
+-------------------------------------------------------------------------
+Surface fields (sfcmodel >= 1):
+
+  A parent with sfcmodel >= 1 writes its surface fields to cm1nest.nc
+  with every record (skin, deep and soil temperatures, land/water, land
+  use, moisture availability, roughness, emissivity, thermal inertia,
+  albedo).  With nest_sfc = 1 (default) the nest starts with the parent's
+  surface:  bilinear interpolation, nearest parent point for land/water,
+  land use, emissivity, thermal inertia and albedo.  So a nest of an
+  HRRR-driven parent has the HRRR surface (at the parent's resolution).
+  nest_sfc = 0:  the nest sets its own surface (initsfc etc.), as before.
+
+  A domain that moves over the ground (imove = 1, as a nest or over
+  external data) keeps its surface fixed to the ground by whole-cell
+  shifts (sfc_shift, nest.F):  each time the domain has moved to the
+  next cell (the nearest whole number of cells moved since t=0, from
+  domainlocx/domainlocy), the surface fields are shifted by one cell
+  (exact copies:  nothing is smoothed), and the row or column uncovered
+  at the leading edge gets the parent's surface at that ground position,
+  interpolated in time between its records (skin and soil temperature
+  change with time;  the cells keep evolving with CM1's own surface
+  scheme afterwards).  Between shifts the surface lags the ground by up
+  to half a cell.  Shifted:  tsk, tslb, tmn, xland, lu_index, mavail,
+  znt, emiss, thc, albd, ust, qsfc, hfx, qfx (and the ocean mixed layer
+  with oceanmodel = 2).  Without surface fields in the parent file (or
+  nest_sfc = 0) the uncovered cells copy their neighbours.  The shift
+  replaces CM1's own (continuous, sfcmodel = 2-4 only) surface advection
+  for these runs; it needs stretch_x = stretch_y = 0.  Accumulated
+  rainfall etc. ("swaths") are moved as before.
+
+-------------------------------------------------------------------------
 Accuracy (tests/test_nest.py, 1 km supercell parent, 2400-3600 s):
 
   A nest on the parent's grid (16 x 16 km, nest_sbc=1) stays close to
@@ -144,6 +227,8 @@ Limitations:
   - The parent region is collected on processor 0 for writing (fine for
     regions of a few hundred points on a side).
   - The nest's time step may not exceed twice nest_wfrq.
+  - Moving domains:  the surface follows the ground in whole cells
+    (lags by up to half a cell between shifts).
 
 -------------------------------------------------------------------------
 File format (cm1nest.nc):
@@ -152,11 +237,20 @@ File format (cm1nest.nc):
   time(time)              parent model time (s)
   xh, xf, yh, yf, zh, zf  parent coordinates (m)
   th0(nzs), pi0(nzs)      parent base state
+  umove(time), vmove(time)            parent domain velocity (m/s)
+  domainlocx(time), domainlocy(time)  parent domain displacement since its
+                                      t=0 (m), for moving nests
+  sfc_offx(time), sfc_offy(time)      (sfcmodel >= 1) the surface fields of
+                                      point i are the ground at x(i)+sfc_offx
+  sfc_tsk, sfc_tmn, sfc_xland, sfc_lu, sfc_mavail, sfc_znt, sfc_emiss,
+  sfc_thc, sfc_albd (time,nys,nxs), sfc_tslb (time,nsoil,nys,nxs)
+                                      parent surface fields (sfcmodel >= 1)
   u(time,nzs,nys,nxu)     grid-relative u        (netCDF order)
   v(time,nzs,nyv,nxs)     grid-relative v
   w(time,nzw,nys,nxs)
   th, pi                  theta' and pi' (perturbations from th0, pi0)
   q_<name>                every moisture variable (eg q_qv, q_qr, q_ncr)
   tke(time,nzw,nys,nxs)   subgrid TKE (if used)
-  global attributes:  umove, vmove, ztop, ptype, nx_parent, ny_parent,
+  global attributes:  cm1_nest_version (2), umove, vmove (at the start),
+                      automove, ztop, ptype, nx_parent, ny_parent,
                       i1_parent, j1_parent (first global index of region)
