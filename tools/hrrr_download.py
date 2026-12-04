@@ -91,7 +91,7 @@ def main():
     p.add_argument('--fhours', required=True, help='forecast hours, eg 28-33 or 0,1,2')
     p.add_argument('--outdir', default='.')
     p.add_argument('--soil-every-hour', action='store_true',
-                   help='add soil fields to every file (default: first file only; CM1 uses them at t=0)')
+                   help='add soil fields to every file (default: first file only; CM1 uses them at t=0, and a moving domain for the ground it uncovers later)')
     a = p.parse_args()
 
     if '-' in a.fhours:

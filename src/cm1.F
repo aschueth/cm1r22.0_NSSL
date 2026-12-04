@@ -46,7 +46,8 @@
       use parcel_module, only : setup_parcel_vars,parcel_interp,parcel_write
       use init_physics_module, only : init_physics
       use init_surface_module, only : init_surface
-      use nest_module, only : nest_write_step,nest_read_init,nest_ic,nest_ic2,nest_need,nest_fill_all
+      use nest_module, only : nest_write_step,nest_read_init,nest_ic,nest_ic2,nest_need,nest_fill_all,nest_refill,nest_moving,   &
+                             nest_sfc_ic,nest_sfc_move
       use ext_module, only : ext_init,ext_write
       use autotrans_module, only : autotrans,restarted_autotrans
       use ib_module, only : ibib,ieib,jbib,jeib,kbib,keib,kmaxib, &
@@ -2992,12 +2993,14 @@
       time_getset = mytime()
 
       ! external-model data:  write cm1ext.nc (read below as the nest file)
-      if( ext_read.eq.1 ) call ext_write(th0,pi0,qname)
+      if( ext_read.eq.1 ) call ext_write(th0,pi0,qname,num_soil_layers)
 
       ! one-way nest:  read the parent data, and (new runs) initial conditions
       if( nest_read.eq.1 )then
         call nest_read_init(dt,xh,xf,yh,yf,xfref,yfref,zh,zf,th0,pi0,qname)
         if( .not. restarted ) call nest_ic(ua,va,wa,tha,ppi,qa,tkea)
+        ! surface fields from the parent (nest_sfc = 1)
+        if( .not. restarted ) call nest_sfc_ic(num_soil_layers,tsk,tmn,tslb,xland,lu_index,mavail,znt,emiss,thc,albd)
       endif
 
       call       getset(restarted,mass1,cloudvar,dt,   &
@@ -3032,7 +3035,7 @@
       ! one-way nest:  ghost points from the parent
       if( nest_read.eq.1 )then
         if( .not. restarted ) call nest_ic2(ppx,qpten,qtten,qvten,qcten)
-        call nest_need(mtime,mtime)
+        call nest_need(mtime,mtime,domainlocx,domainlocy)
         call nest_fill_all(mtime,ua,va,wa,tha,ppi,qa,tkea,u3d,v3d,w3d,th3d,pp3d,q3d,tke3d)
       endif
 
@@ -3642,7 +3645,7 @@
 
 
         ! one-way nest:  parent records for this time step
-        if( nest_read.eq.1 ) call nest_need(mtime,mtime+dbldt)
+        if( nest_read.eq.1 ) call nest_need(mtime,mtime+dbldt,domainlocx,domainlocy)
 
         ! solve1: pre-RK terms
         ! (tendencies held fixed during Runge-Kutta integration and acoustic sub-stepping)
@@ -3999,6 +4002,21 @@
                        dum2,dum5,dum6,zs,rgzu,rgzv,rds,sigma,         &
                        rdsf,sigmaf,dat1,dat2,dat3,reqt,               &
                        xfref,yfref,dt,mtime,nstep)
+        if(timestats.ge.1) time_misc=time_misc+mytime()
+      ENDIF
+
+        ! moving one-way nest:  ghost points from the parent at the nest's
+        ! new position (and relative to the new umove,vmove), as on a restart
+      IF( dosolve .and. nest_read.eq.1 .and. nest_moving )THEN
+        call nest_need(mtime,mtime,domainlocx,domainlocy)
+        call nest_refill(mtime,ua,va,wa,tha,ppi,qa,tkea,u3d,v3d,w3d,th3d,pp3d,q3d,tke3d)
+        if(timestats.ge.1) time_misc=time_misc+mytime()
+      ENDIF
+
+        ! moving domain:  surface fields follow the ground (whole-cell shifts)
+      IF( dosolve .and. sfc_shift )THEN
+        call nest_sfc_move(mtime,domainlocx,domainlocy,num_soil_layers,tsk,tmn,tslb,xland,lu_index,  &
+                           mavail,znt,emiss,thc,albd,ust,qsfc,hfx,qfx,tml,t0ml,hml,h0ml,huml,hvml)
         if(timestats.ge.1) time_misc=time_misc+mytime()
       ENDIF
 
@@ -4594,7 +4612,9 @@
 
       ! one-way nest (parent):  write the nest region
       if( nest_write.eq.1 ) call nest_write_step(mtime,restarted,xhref,xfref,yhref,yfref,zh,zf,th0,pi0,qname, &
-                                                 ua,va,wa,tha,ppi,qa,tkea,ppx,qpten,qtten,qvten,qcten)
+                                                 ua,va,wa,tha,ppi,qa,tkea,ppx,qpten,qtten,qvten,qcten,  &
+                                                 domainlocx,domainlocy,                                 &
+                                                 num_soil_layers,tsk,tmn,tslb,xland,lu_index,mavail,znt,emiss,thc,albd)
 
       if( dorestart )then
         if(rstfrq.gt.0.0)then

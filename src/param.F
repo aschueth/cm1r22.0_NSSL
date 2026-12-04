@@ -351,6 +351,7 @@
       nest_nrelax  = 10
       nest_taubdy  = -1.0
       nest_sbc     = 2
+      nest_sfc     = 1
       nest_znudge  = 0.0
       nest_dznudge = 1000.0
       nest_tautop  = 30.0
@@ -364,6 +365,7 @@
       ext_files  = ' '
       ext_zflat  = 5000.0
       ext_mavail = 2
+      ext_margin = 0.0
       read(20,nml=ext_params,end=725)
 725   continue
       rewind(20)
@@ -680,6 +682,7 @@
       call MPI_BCAST(nest_nrelax ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(nest_taubdy ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(nest_sbc    ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(nest_sfc    ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(nest_znudge ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(nest_dznudge,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(nest_tautop ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
@@ -688,6 +691,7 @@
       call MPI_BCAST(ext_files   ,len(ext_files)*size(ext_files),MPI_CHARACTER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(ext_zflat   ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(ext_mavail  ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(ext_margin  ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(ctrlat ,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(ctrlon ,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(year   ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
@@ -2583,20 +2587,37 @@
         ENDIF
       ENDIF
       !-----
+      ! surface fields on a moving domain driven by a parent or by external
+      ! data:  kept fixed to the ground by whole-cell shifts (nest.F)
+      sfc_shift = ( imove.eq.1 .and. nest_read.eq.1 .and. sfcmodel.ge.1 )
+      IF( sfc_shift .and. ( stretch_x.ge.1 .or. stretch_y.ge.1 .or. nest_sfc.lt.0 .or. nest_sfc.gt.1 ) )THEN
+        if(myid.eq.0)then
+        print *
+        print *,'  a moving domain (imove = 1) with nest_read or ext_read and sfcmodel >= 1'
+        print *,'  shifts the surface fields by whole cells as the domain moves, which requires: '
+        print *,'    stretch_x = stretch_y = 0  (got ',stretch_x,stretch_y,')'
+        print *,'    nest_sfc = 0 or 1  (got ',nest_sfc,')'
+        print *
+        endif
+#ifdef MPI
+        call MPI_BARRIER (MPI_COMM_WORLD,ierr)
+#endif
+        call stopcm1
+      ENDIF
+      if(dowr) write(outfile,*) '  sfc_shift = ',sfc_shift
+      !-----
       ! LQG storm-centering (autotrans.F):
       IF( automove.ne.0 )THEN
         doit = .false.
 #ifndef FFTW
         if( automove.eq.1 ) doit = .true.
 #endif
-        IF( automove.lt.0 .or. automove.gt.4 .or. imove.ne.1 .or.                     &
-            nest_read.eq.1 .or. doit )THEN
+        IF( automove.lt.0 .or. automove.gt.4 .or. imove.ne.1 .or. doit )THEN
           if(myid.eq.0)then
           print *
           print *,'  automove (LQG storm-centering) requires: '
           print *,'    automove = 0, 1 (supercell), 2 (QLCS), 3 (tornado), or 4 (hurricane)  (got ',automove,')'
           print *,'    imove = 1  (got ',imove,')'
-          print *,'    nest_read = 0 and ext_read = 0 (not yet supported; got ',nest_read,ext_read,')'
           print *,'    automove = 1 needs CM1 built with FFTW (-DFFTW -lfftw3)'
           print *
           endif
@@ -3359,6 +3380,7 @@
       if(dowr) write(outfile,*) 'nest_nrelax =',nest_nrelax
       if(dowr) write(outfile,*) 'nest_taubdy =',nest_taubdy
       if(dowr) write(outfile,*) 'nest_sbc    =',nest_sbc
+      if(dowr) write(outfile,*) 'nest_sfc    =',nest_sfc
       if(dowr) write(outfile,*) 'nest_znudge =',nest_znudge
       if(dowr) write(outfile,*) 'nest_dznudge=',nest_dznudge
       if(dowr) write(outfile,*) 'nest_tautop =',nest_tautop
@@ -3366,6 +3388,7 @@
       if(dowr) write(outfile,*) 'ext_type    =',trim(ext_type)
       if(dowr) write(outfile,*) 'ext_zflat   =',ext_zflat
       if(dowr) write(outfile,*) 'ext_mavail  =',ext_mavail
+      if(dowr) write(outfile,*) 'ext_margin  =',ext_margin
       if(dowr) write(outfile,*)
       if(dowr) write(outfile,*) 'ctrlat    =',ctrlat
       if(dowr) write(outfile,*) 'ctrlon    =',ctrlon

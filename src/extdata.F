@@ -99,6 +99,13 @@
   real, allocatable, dimension(:,:) :: sshf,slhf,spsf,st2,sq2
   logical, dimension(5) :: hasflx = .false.
   character(len=32) :: lutype = 'USGS'
+  ! surface fields written to cm1ext.nc (processor 0, ext_write):  the
+  ! land/water, land use, moisture availability and roughness of the first
+  ! time, and the latest soil temperatures (held when a time has none)
+  real, allocatable, dimension(:,:) :: kland,kvg,kmav,kznt
+  real, allocatable, dimension(:,:,:) :: ktsl
+  integer :: knsoil = 0
+  real, dimension(nsoilmax) :: kdep
 
   CONTAINS
 
@@ -182,10 +189,11 @@
 !  After base:  write cm1ext.nc (all times), as perturbations from th0, pi0
 !-----------------------------------------------------------------------
 
-      subroutine ext_write(th0,pi0,qname)
+      subroutine ext_write(th0,pi0,qname,nsl)
 
       real, intent(in), dimension(ib:ie,jb:je,kb:ke) :: th0,pi0
       character(len=3), intent(in), dimension(maxq) :: qname
+      integer, intent(in) :: nsl
 #ifdef MPI
       integer :: ierr
 #endif
@@ -201,12 +209,31 @@
           th0c(k) = th0(1,1,k)
           pi0c(k) = pi0(1,1,k)
         enddo
-        call fcreate(th0c,pi0c,qname)
-        call frecord(1,th0c,pi0c,qname)
+        if( sfchas )then
+          ! surface fields of the first time (as used by init_surface)
+          allocate( kland(rnx,rny), kvg(rnx,rny), kmav(rnx,rny), kznt(rnx,rny), ktsl(rnx,rny,nsoilmax) )
+          kland = sland
+          kvg = svg
+          kmav = smav
+          kznt = sznt
+          ktsl = stsl
+          kdep = sdep
+          knsoil = 0
+          if( hastsl ) knsoil = nsoil
+        endif
+        call fcreate(th0c,pi0c,qname,nsl)
+        call frecord(1,th0c,pi0c,qname,nsl)
         do n=2,nrec
           call read_time(n,.false.)
           call process(zcol_h,zcol_f,.false.)
-          call frecord(n,th0c,pi0c,qname)
+          if( sfchas .and. nsoil.gt.0 )then
+            ! this time has soil temperatures
+            call sortsoil()
+            ktsl = stsl
+            kdep = sdep
+            knsoil = nsoil
+          endif
+          call frecord(n,th0c,pi0c,qname,nsl)
         enddo
         print *,'  ext_read:  wrote ',extfile,' (',nrec,' times)'
         print *
@@ -306,7 +333,7 @@
 
       subroutine set_window()
 
-      real(8) :: xc,yc,hx,hy
+      real(8) :: xc,yc,hx,hy,tr,ew,ee,es,en
       integer :: i,j,mg
 
       ! centre of the CM1 domain in external grid indices
@@ -326,6 +353,34 @@
         print *,'  ext_read:  the CM1 domain is not inside the external grid '
         print *,'    window i,j = ',ri1,ri2,rj1,rj2,'  grid = ',gnx,gny
         call stopcm1
+      endif
+
+      ! a moving domain (umove,vmove, automove):  extend the window by the
+      ! distance moved at constant umove,vmove (over the run, up to the
+      ! last external time), and by ext_margin on every side
+      tr = 0.0d0
+      if( imove.eq.1 .and. automove.eq.0 ) tr = min( dble(timax) , tsec(nrec)-tsec(1) )
+      ew = dble(max(0.0,ext_margin)) + max(0.0d0,-dble(umove)*tr)
+      ee = dble(max(0.0,ext_margin)) + max(0.0d0, dble(umove)*tr)
+      es = dble(max(0.0,ext_margin)) + max(0.0d0,-dble(vmove)*tr)
+      en = dble(max(0.0,ext_margin)) + max(0.0d0, dble(vmove)*tr)
+      if( ew+ee+es+en.gt.0.0d0 )then
+        i = ri1
+        ri1 = max( 1 , ri1 - ceiling(ew/pdx) )
+        j = ri2
+        ri2 = min( gnx , ri2 + ceiling(ee/pdx) )
+        if( ri1.ne.i-ceiling(ew/pdx) .or. ri2.ne.j+ceiling(ee/pdx) )  &
+          print *,'  ext_read:  note:  the moving-domain margin is cut off by the external grid (x)'
+        i = rj1
+        rj1 = max( 1 , rj1 - ceiling(es/pdy) )
+        j = rj2
+        rj2 = min( gny , rj2 + ceiling(en/pdy) )
+        if( rj1.ne.i-ceiling(es/pdy) .or. rj2.ne.j+ceiling(en/pdy) )  &
+          print *,'  ext_read:  note:  the moving-domain margin is cut off by the external grid (y)'
+        print *,'  ext_read:  moving domain:  window extended by ',ew,ee,' m (west, east), ',es,en,' m (south, north)'
+      elseif( imove.eq.1 .and. automove.ne.0 )then
+        print *,'  ext_read:  WARNING:  automove with ext_margin = 0:  the domain can only move about ',  &
+                mg,' external grid points before the run stops '
       endif
       rnx = ri2-ri1+1
       rny = rj2-rj1+1
@@ -719,10 +774,11 @@
       call wget(ncid,'HGT',it,rnx,rny,1,a)
       hgt = a(1:rnx,1:rny,1)
 
+      ! skin temperature (every time; the soil temperatures below too)
+      call wget(ncid,'TSK',it,rnx,rny,1,a)
+      stsk = a(1:rnx,1:rny,1)
       if( first )then
         sfchas = .true.
-        call wget(ncid,'TSK',it,rnx,rny,1,a)
-        stsk = a(1:rnx,1:rny,1)
         call wget(ncid,'XLAND',it,rnx,rny,1,a)
         sland = a(1:rnx,1:rny,1)
         hasvg = ( nf90_inq_varid(ncid,'LU_INDEX',vid).eq.nf90_noerr )
@@ -760,19 +816,21 @@
         hastsl = ( nf90_inq_varid(ncid,'TSLB',vid).eq.nf90_noerr )
         stat = nf90_inq_dimid(ncid,'soil_layers_stag',dimid)
         hastsl = hastsl .and. ( stat.eq.nf90_noerr )
-        if( hastsl )then
-          call ncchk( nf90_inquire_dimension(ncid,dimid,len=nsoil) )
-          nsoil = min(nsoil,nsoilmax)
-          allocate( s(rnx,rny,nsoil), zs(nsoil) )
-          call ncchk( nf90_inq_varid(ncid,'TSLB',vid) )
-          call ncchk( nf90_get_var(ncid,vid,s,start=(/ri1,rj1,1,it/),count=(/rnx,rny,nsoil,1/)) )
-          stsl(:,:,1:nsoil) = s
-          call ncchk( nf90_inq_varid(ncid,'ZS',vid) )
-          call ncchk( nf90_get_var(ncid,vid,zs,start=(/1,it/),count=(/nsoil,1/)) )
-          sdep(1:nsoil) = zs
-          deallocate( s, zs )
-          call sortsoil()
-        endif
+      endif
+      if( sfchas .and. hastsl )then
+        ! soil temperatures (every time)
+        call ncchk( nf90_inq_dimid(ncid,'soil_layers_stag',dimid) )
+        call ncchk( nf90_inquire_dimension(ncid,dimid,len=nsoil) )
+        nsoil = min(nsoil,nsoilmax)
+        allocate( s(rnx,rny,nsoil), zs(nsoil) )
+        call ncchk( nf90_inq_varid(ncid,'TSLB',vid) )
+        call ncchk( nf90_get_var(ncid,vid,s,start=(/ri1,rj1,1,it/),count=(/rnx,rny,nsoil,1/)) )
+        stsl(:,:,1:nsoil) = s
+        call ncchk( nf90_inq_varid(ncid,'ZS',vid) )
+        call ncchk( nf90_get_var(ncid,vid,zs,start=(/1,it/),count=(/nsoil,1/)) )
+        sdep(1:nsoil) = zs
+        deallocate( s, zs )
+        call sortsoil()
       endif
       deallocate( a, b )
       call ncchk( nf90_close(ncid) )
@@ -1169,10 +1227,11 @@
 !-----------------------------------------------------------------------
 
 #ifdef NETCDF
-      subroutine fcreate(th0c,pi0c,qname)
+      subroutine fcreate(th0c,pi0c,qname,nsl)
       real, intent(in), dimension(nk) :: th0c,pi0c
       character(len=3), intent(in), dimension(maxq) :: qname
-      integer :: ncid,dt_,dxs,dxu,dys,dyv,dzs,dzw,n,i,j,vid
+      integer, intent(in) :: nsl
+      integer :: ncid,dt_,dxs,dxu,dys,dyv,dzs,dzw,n,i,j,vid,dsl
       real, dimension(rnx-1) :: xf
       real, dimension(rny-1) :: yf
 
@@ -1193,8 +1252,8 @@
       call defv(ncid,'zf',nf90_float,(/dzw/),'height of w points','m')
       call defv(ncid,'th0',nf90_float,(/dzs/),'base-state potential temperature','K')
       call defv(ncid,'pi0',nf90_float,(/dzs/),'base-state nondimensional pressure','')
-      call defv(ncid,'u',nf90_float,(/dxu,dys,dzs,dt_/),'x velocity (grid relative)','m/s')
-      call defv(ncid,'v',nf90_float,(/dxs,dyv,dzs,dt_/),'y velocity (grid relative)','m/s')
+      call defv(ncid,'u',nf90_float,(/dxu,dys,dzs,dt_/),'x velocity (ground relative)','m/s')
+      call defv(ncid,'v',nf90_float,(/dxs,dyv,dzs,dt_/),'y velocity (ground relative)','m/s')
       call defv(ncid,'w',nf90_float,(/dxs,dys,dzw,dt_/),'vertical velocity','m/s')
       call defv(ncid,'th',nf90_float,(/dxs,dys,dzs,dt_/),'potential temperature perturbation','K')
       call defv(ncid,'pi',nf90_float,(/dxs,dys,dzs,dt_/),'nondimensional pressure perturbation','')
@@ -1204,10 +1263,30 @@
         enddo
       endif
       call defv(ncid,'terrain',nf90_float,(/dxs,dys/),'external terrain height (flattened)','m')
+      if( sfchas )then
+        ! surface (fixed to the ground):  for the cells that a moving
+        ! domain uncovers (nest.F).  Soil temperature, moisture availability
+        ! and roughness apply to land only (sfc_landonly = 1).
+        call ncchk( nf90_def_dim(ncid,'nsoil',nsl,dsl) )
+        call defv(ncid,'sfc_tsk',nf90_float,(/dxs,dys,dt_/),'skin temperature','K')
+        call defv(ncid,'sfc_xland',nf90_float,(/dxs,dys,dt_/),'land (1) or water (2)','')
+        call defv(ncid,'sfc_lu',nf90_float,(/dxs,dys,dt_/),'USGS land use category','')
+        call defv(ncid,'sfc_tmn',nf90_float,(/dxs,dys,dt_/),'deep soil temperature','K')
+        if( knsoil.gt.0 )then
+          call defv(ncid,'sfc_tslb',nf90_float,(/dxs,dys,dsl,dt_/),'soil temperature at the CM1 slab levels','K')
+        endif
+        if( hasmav ) call defv(ncid,'sfc_mavail',nf90_float,(/dxs,dys,dt_/),'moisture availability','')
+        if( haszn ) call defv(ncid,'sfc_znt',nf90_float,(/dxs,dys,dt_/),'roughness length','m')
+        call ncchk( nf90_put_att(ncid,nf90_global,'sfc_landonly',1) )
+      endif
       call ncchk( nf90_put_att(ncid,nf90_global,'cm1_nest_version',1) )
       call ncchk( nf90_put_att(ncid,nf90_global,'source',trim(ext_type)) )
-      call ncchk( nf90_put_att(ncid,nf90_global,'umove',umove) )
-      call ncchk( nf90_put_att(ncid,nf90_global,'vmove',vmove) )
+      ! the data are fixed to the ground (winds relative to the ground);
+      ! the CM1 domain moves over them as a moving nest when umove,vmove
+      ! are not zero (nest.F)
+      call ncchk( nf90_put_att(ncid,nf90_global,'umove',0.0) )
+      call ncchk( nf90_put_att(ncid,nf90_global,'vmove',0.0) )
+      call ncchk( nf90_put_att(ncid,nf90_global,'automove',0) )
       call ncchk( nf90_put_att(ncid,nf90_global,'ztop',maxz) )
       call ncchk( nf90_put_att(ncid,nf90_global,'ptype',ptype) )
       call ncchk( nf90_put_att(ncid,nf90_global,'ctrlat',ctrlat) )
@@ -1236,12 +1315,15 @@
       call ncchk( nf90_close(ncid) )
       end subroutine fcreate
 
-      subroutine frecord(r,th0c,pi0c,qname)
+      subroutine frecord(r,th0c,pi0c,qname,nsl)
       integer, intent(in) :: r
       real, intent(in), dimension(nk) :: th0c,pi0c
       character(len=3), intent(in), dimension(maxq) :: qname
-      integer :: ncid,vid,i,j,k,n,h
+      integer, intent(in) :: nsl
+      integer :: ncid,vid,i,j,k,n,h,l,c
       real, allocatable, dimension(:,:,:) :: a
+      real, dimension(nsl) :: zsl
+      real :: zbot
 
       call ncchk( nf90_open(extfile,nf90_write,ncid) )
       call ncchk( nf90_inq_varid(ncid,'time',vid) )
@@ -1251,7 +1333,7 @@
       do k=1,nk
       do j=2,rny-1
       do i=1,rnx-1
-        a(i,j-1,k) = 0.5*(uc(i,j,k)+uc(i+1,j,k)) - umove
+        a(i,j-1,k) = 0.5*(uc(i,j,k)+uc(i+1,j,k))
       enddo
       enddo
       enddo
@@ -1262,7 +1344,7 @@
       do k=1,nk
       do j=1,rny-1
       do i=2,rnx-1
-        a(i-1,j,k) = 0.5*(vc(i,j,k)+vc(i,j+1,k)) - vmove
+        a(i-1,j,k) = 0.5*(vc(i,j,k)+vc(i,j+1,k))
       enddo
       enddo
       enddo
@@ -1294,8 +1376,95 @@
         enddo
       endif
       deallocate( a )
+
+      if( sfchas )then
+        ! CM1 slab levels (as in init_surface)
+        zsl(1) = 0.005
+        do l=2,nsl
+          zsl(l) = zsl(l-1) + 0.005*(2.0**(l-2)) + 0.005*(2.0**(l-1))
+        enddo
+        zbot = 0.01*(2.0**nsl-1.0)
+        allocate( a(rnx-2,rny-2,max(nsl,1)) )
+        a(:,:,1) = stsk(2:rnx-1,2:rny-1)
+        call put3(ncid,'sfc_tsk',a(:,:,1),r)
+        a(:,:,1) = kland(2:rnx-1,2:rny-1)
+        call put3(ncid,'sfc_xland',a(:,:,1),r)
+        do j=2,rny-1
+        do i=2,rnx-1
+          ! as ext_sfc_land
+          if( kland(i,j).gt.1.5 )then
+            c = 16
+          elseif( hasvg )then
+            c = nint(kvg(i,j))
+            if( trim(lutype).eq.'IGBP' ) c = igbp2usgs(c)
+            if( c.eq.16 .or. c.le.0 ) c = lu0
+          else
+            c = lu0
+          endif
+          a(i-1,j-1,1) = real(c)
+        enddo
+        enddo
+        call put3(ncid,'sfc_lu',a(:,:,1),r)
+        do j=2,rny-1
+        do i=2,rnx-1
+          if( knsoil.gt.0 )then
+            a(i-1,j-1,1) = soilp(i,j,zbot)
+          else
+            a(i-1,j-1,1) = stsk(i,j)
+          endif
+        enddo
+        enddo
+        call put3(ncid,'sfc_tmn',a(:,:,1),r)
+        if( knsoil.gt.0 )then
+          do l=1,nsl
+          do j=2,rny-1
+          do i=2,rnx-1
+            a(i-1,j-1,l) = soilp(i,j,zsl(l))
+          enddo
+          enddo
+          enddo
+          call put4(ncid,'sfc_tslb',a(:,:,1:nsl),r)
+        endif
+        if( hasmav )then
+          a(:,:,1) = kmav(2:rnx-1,2:rny-1)
+          call put3(ncid,'sfc_mavail',a(:,:,1),r)
+        endif
+        if( haszn )then
+          a(:,:,1) = kznt(2:rnx-1,2:rny-1)
+          call put3(ncid,'sfc_znt',a(:,:,1),r)
+        endif
+        deallocate( a )
+      endif
+
       call ncchk( nf90_close(ncid) )
       end subroutine frecord
+
+      subroutine put3(ncid,name,a,r)
+      integer, intent(in) :: ncid,r
+      character(len=*), intent(in) :: name
+      real, intent(in), dimension(:,:) :: a
+      integer :: vid
+      call ncchk( nf90_inq_varid(ncid,name,vid) )
+      call ncchk( nf90_put_var(ncid,vid,a,start=(/1,1,r/),count=(/size(a,1),size(a,2),1/)) )
+      end subroutine put3
+
+      real function soilp(i,j,z)
+      ! held soil temperature at window point (i,j), depth z (as soilt)
+      integer, intent(in) :: i,j
+      real, intent(in) :: z
+      integer :: l
+      if( z.le.kdep(1) )then
+        soilp = ktsl(i,j,1)
+      elseif( z.ge.kdep(knsoil) )then
+        soilp = ktsl(i,j,knsoil)
+      else
+        l = 1
+        do while( kdep(l+1).lt.z )
+          l = l+1
+        enddo
+        soilp = ktsl(i,j,l) + (ktsl(i,j,l+1)-ktsl(i,j,l))*(z-kdep(l))/(kdep(l+1)-kdep(l))
+      endif
+      end function soilp
 
       subroutine put4(ncid,name,a,r)
       integer, intent(in) :: ncid,r

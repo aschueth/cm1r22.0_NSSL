@@ -395,7 +395,10 @@
       namelist /param23/                                                      &
               timeavg_num,timeavg_len,gamma_cp,gamma_dr
       ! one-way nesting (see nest.F and README.nest):
-      integer :: nest_write,nest_read,nest_nrelax,nest_sbc
+      integer :: nest_write,nest_read,nest_nrelax,nest_sbc,nest_sfc
+      ! surface fields follow the ground on a moving domain by whole-cell
+      ! shifts (imove = 1 with nest_read or ext_read, sfcmodel >= 1; nest.F)
+      logical :: sfc_shift = .false.
       ! nest only:  parent time at nest t=0 (set in nest_read_init)
       double precision :: nest_toff = 0.0d0
       real :: nest_wfrq,nest_wstart,nest_wx1,nest_wx2,nest_wy1,nest_wy2,      &
@@ -405,16 +408,16 @@
               nest_write,nest_wfrq,nest_wstart,                               &
               nest_wx1,nest_wx2,nest_wy1,nest_wy2,                            &
               nest_read,nest_x0,nest_y0,nest_t0,                              &
-              nest_nrelax,nest_taubdy,nest_sbc,                               &
+              nest_nrelax,nest_taubdy,nest_sbc,nest_sfc,                      &
               nest_znudge,nest_dznudge,nest_tautop
 
       ! initial/boundary conditions from an external model (see extdata.F and README.extdata):
       integer :: ext_read
       character(len=8) :: ext_type
       character(len=256), dimension(100) :: ext_files
-      real :: ext_zflat
+      real :: ext_zflat,ext_margin
       integer :: ext_mavail
-      namelist /ext_params/ ext_read,ext_type,ext_files,ext_zflat,ext_mavail
+      namelist /ext_params/ ext_read,ext_type,ext_files,ext_zflat,ext_mavail,ext_margin
 
 !  End namelists:
 

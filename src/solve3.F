@@ -762,7 +762,9 @@
 
 
       ! cm1r19.6  (preliminary ... needs more testing)
-      IF( imove.eq.1 )THEN
+      ! (not with sfc_shift:  the surface follows the ground by whole-cell
+      !  shifts, nest.F)
+      IF( imove.eq.1 .and. .not. sfc_shift )THEN
       IF( (sfcmodel.eq.2) .or. (sfcmodel.eq.3) .or. (sfcmodel.eq.4) )THEN
 
         weps = 0.0001*epsilon
