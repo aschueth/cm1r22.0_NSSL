@@ -38,6 +38,8 @@
       use eddy_recycle
       use lsnudge_module
       use zarr_output, only : zarr_on,zarr_read_nml,zarr_bcast_nml,zarr_setup_check
+      use tornado_module, only : tor_params_read,tor_params_print
+      use tlm_module, only : tlm_params_read,tlm_params_print
 #ifdef MPI
       use mpi
 #endif
@@ -320,6 +322,7 @@
 719   continue
       rewind(20)
 
+      ib_init = 4
       read(20,nml=param20,end=720)
 720   continue
       rewind(20)
@@ -3390,6 +3393,13 @@
       if(dowr) write(outfile,*) 'ext_mavail  =',ext_mavail
       if(dowr) write(outfile,*) 'ext_margin  =',ext_margin
       if(dowr) write(outfile,*)
+
+      ! tornado-vortex simulations (&torsim_params, tornado.F):
+      call tor_params_read
+      call tor_params_print(dowr,outfile)
+      ! thin-boundary-layer model (&tlm_params, tlm.F):
+      call tlm_params_read
+      call tlm_params_print(dowr,outfile)
       if(dowr) write(outfile,*) 'ctrlat    =',ctrlat
       if(dowr) write(outfile,*) 'ctrlon    =',ctrlon
       if(dowr) write(outfile,*) 'year      =',year

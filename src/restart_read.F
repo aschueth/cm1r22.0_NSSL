@@ -85,6 +85,7 @@
       use input
       use lsnudge_module
       use autotrans_module, only : X_kal,P_kal,X_lqg,autotrans_step
+      use tlm_module, only : dotlm,nktlm,utlm,vtlm,tlm_loaded
       use goddard_module, only : consat,consat2
       use lfoice_module, only : lfoice_init
       use bc_module, only : bc2d
@@ -3441,6 +3442,30 @@
   if(myid.eq.0) print *,'  check2v:',oorecs,oorecu,oorecv,oorecw
 
 !---------------------------------------------------------------
+!  thin-boundary-layer model (tlm.F):  the last group;  files written
+!  before it existed end here.  Without the group, with dotlm off, or
+!  with interpolation, tlm_start sets the TLM wind from the model wind.
+
+    tlm_loaded = .false.
+    IF( dotlm )THEN
+      if( more_info() )then
+        call readinfo(in_file,myid,oorecs,oorecu,oorecv,oorecw,'  tlm:')
+        if( in_file.eq.in_file_yes .and. .not. dointerp )then
+          call  readr(ni+1,nj,1,nktlm,nx+1,ny,utlm(ib,jb,1),'utlm    ',   &
+                  ni,nj,ngxy,myid,numprocs,nodex,nodey,orecu,ufile,   &
+                  ncid,time_index,restart_read_format,restart_read_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  dat1(1,1),dat2(1,1),dat3(1,1,1),datk1(0,0),datk2(0,0),datk3(0,0),nx,ny,nz,ixu,iy,iz,rxu,ry,rz,nxold+1,nyold,nzold,sigma(0),sigma0(0),info,reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2iu,d2ju,d3iu,d3ju)
+          call  readr(ni,nj+1,1,nktlm,nx,ny+1,vtlm(ib,jb,1),'vtlm    ',   &
+                  ni,nj,ngxy,myid,numprocs,nodex,nodey,orecv,vfile,   &
+                  ncid,time_index,restart_read_format,restart_read_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  dat1(1,1),dat2(1,1),dat3(1,1,1),datk1(0,0),datk2(0,0),datk3(0,0),nx,ny,nz,ix,iyv,iz,rx,ryv,rz,nxold,nyold+1,nzold,sigma(0),sigma0(0),info,reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2iv,d2jv,d3iv,d3jv)
+          tlm_loaded = .true.
+        endif
+      endif
+      if(myid.eq.0) print *,'  TLM state in the restart file:  ',tlm_loaded
+    ENDIF
+
+!---------------------------------------------------------------
 !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 !---------------------------------------------------------------
 
@@ -4963,6 +4988,30 @@
 !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+
+    logical function more_info()
+    ! .true. if the info sequence has more items (processor 0 reads)
+#ifdef MPI
+    use mpi
+#endif
+    implicit none
+    integer :: ios,itmp,ierr
+    more_info = .false.
+    if( doinfo )then
+      if( rnc_on )then
+        more_info = rnc_more_info()
+      else
+        read(infofile,iostat=ios) itmp
+        if( ios.eq.0 )then
+          more_info = .true.
+          backspace(infofile)
+        endif
+      endif
+    endif
+#ifdef MPI
+    call MPI_BCAST(more_info,1,MPI_LOGICAL,0,MPI_COMM_WORLD,ierr)
+#endif
+    end function more_info
 
     subroutine readinfo(in_file,myid,oorecs,oorecu,oorecv,oorecw,text,num)
 #ifdef MPI

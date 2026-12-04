@@ -128,6 +128,8 @@
                                do_eddy_recyw,do_eddy_recye,do_eddy_recys,do_eddy_recyn,    &
                                tscalefac,taumax
       use nest_module, only : nest_relax
+      use tornado_module, only : tor_sim,tor_wforce,recycle_circ,randcirc
+      use tor_recycle_module, only : tor_recy_step,tor_randcirc
       use lsnudge_module, only : lsnudge_maxlevels,lsnudge_nmax,lsnudge_count,lsnudgefac,  &
                                  lsnudge_time1,lsnudge_time2
 #ifdef MPI
@@ -509,6 +511,9 @@
         enddo
       ENDIF
       if(timestats.ge.1) time_rdamp=time_rdamp+mytime()
+
+      ! updraft forcing for tornado-vortex simulations (tornado.F):
+      IF( tor_sim.eq.1 ) call tor_wforce(mtime,xh,yh,zf,wten1)
 
       IF( imoist.eq.1 )THEN
         ! moisture:
@@ -1797,6 +1802,17 @@
         if(timestats.ge.1) time_ercyl=time_ercyl+mytime()
 
       ENDIF  doeddyrec
+
+      ! circular eddy recycling / random ring perturbations (tor_recycle.F)
+      IF( recycle_circ.eq.1 )THEN
+        call tor_recy_step(mtime,dt,adtlast,xh,xf,yh,yf,zh,zf,         &
+                           ua,va,wa,tha,qa,tkea,                        &
+                           uten1,vten1,wten1,thten1,qten,tketen)
+        if(timestats.ge.1) time_ercyl=time_ercyl+mytime()
+      ELSEIF( randcirc.ne.0 )THEN
+        call tor_randcirc(mtime,xh,xf,yh,yf,zh,zf,ua,va,wa,tha)
+        if(timestats.ge.1) time_ercyl=time_ercyl+mytime()
+      ENDIF
 
  
 !--------------------------------------------------------------------

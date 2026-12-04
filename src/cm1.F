@@ -50,6 +50,9 @@
                              nest_sfc_ic,nest_sfc_move
       use ext_module, only : ext_init,ext_write
       use autotrans_module, only : autotrans,restarted_autotrans
+      use tornado_module, only : rndm_bndry_prt,tor_bct,recycle_circ
+      use tor_recycle_module, only : tor_recy_init,tor_recy_write
+      use tlm_module, only : dotlm,tlm_init,tlm_start,tlm_prepare
       use ib_module, only : ibib,ieib,jbib,jeib,kbib,keib,kmaxib, &
                             ib_flx_init,init_immersed_boundaries
       use eddy_recycle, only : irecywe,irecysn,jrecywe,jrecysn,krecy,nrecy,do_recycle
@@ -2626,6 +2629,9 @@
                         emiss,thc,albd,znt,rznt,mavail,dsxy,prs0s,prs0,   &
                         tmn,tml,t0ml,hml,h0ml,huml,hvml,tmoml,pbl2d)
 
+      ! thin-boundary-layer model (tlm.F):  allocate (restart_read fills it)
+      if( dotlm ) call tlm_init(zh,uh,uf,vh,vf,dowr,outfile)
+
       IF(irst.eq.1)THEN
 
         startup = .false.
@@ -3031,6 +3037,20 @@
                         tkw1,tkw2,tke1,tke2,tks1,tks2,tkn1,tkn2,                &
                         kw1,kw2,ke1,ke2,ks1,ks2,kn1,kn2,                        &
                         n3w1,n3w2,n3e1,n3e2,s3w1,s3w2,s3e1,s3e2)    ! end_getset
+
+      ! random boundary theta (tornado.F):  the values the end of the
+      ! previous step put on the boundaries (not in the restart files)
+      if( restarted .and. rndm_bndry_prt.eq.1 )then
+        call tor_bct(mtime,0,tha)
+        call tor_bct(mtime,0,th3d)
+      endif
+
+      ! circular eddy recycling (tor_recycle.F):  pairs, and the averaging
+      ! history from cm1rst_XXXXXX_tazav.dat on restarts
+      if( recycle_circ.eq.1 ) call tor_recy_init(xh,yh,zh,xhref,yhref,dowr,outfile)
+
+      ! thin-boundary-layer model (tlm.F):  initial state, unless restarted
+      if( dotlm ) call tlm_start(ua,va)
 
       ! one-way nest:  ghost points from the parent
       if( nest_read.eq.1 )then
@@ -4087,6 +4107,9 @@
       endif
 
 
+      ! thin-boundary-layer model:  step on this call?  large-scale p-grad
+      if( dotlm ) call tlm_prepare(dosolve,u0,v0,ulspg,vlspg)
+
       call sfc_and_turb(getsfc,getpbl,nstep,dttmp,dosfcflx,cloudvar,qbudget,   &
                    avgsfcu,avgsfcv,avgsfcs,avgsfcsu,avgsfcsv,avgsfct,avgsfcq,avgsfcp, &
                    xh,rxh,arh1,arh2,uh,ruh,xf,rxf,arf1,arf2,uf,ruf,  &
@@ -4665,6 +4688,7 @@
                                ntavg,rtavg,tavg,timavg,sfctavg,sfctimavg,               &
                                dum1,dat1,dat2,dat3,reqt,myi1p,myi2p,myj1p,myj2p,confignum)
           ! end_restart_write
+        if( recycle_circ.eq.1 ) call tor_recy_write(nrst)
         if(myid.eq.0) print *,'  next rsttim = ',rsttim
         IF( nrst.eq.0 )THEN
           ! 150820:  Write restart file if rstfrq=0 and stop

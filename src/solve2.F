@@ -129,6 +129,8 @@
 
       use input
       use nest_module, only : nest_ghost_u,nest_ghost_v,nest_ghost_w,nest_ghost_s,nv_w,nv_tke,nv_th,nv_pi,nv_q
+      use tornado_module, only : rndm_bndry_prt,tor_bct
+      use tlm_module, only : dotlm,tlm_pg_save,tlm_pg_diff
       use constants, only : g,rd,rv,cp,cpv,cpl,cpi,cv,cvv,reps,repsm1,  &
                             cpdrd,rddcv,rovcp,p00,pi,epsilon,cmemin,th0r,nrkmax
       use bc_module, only : bcp,bcs,bcu,bcv,bcw,bcwsfc,bc2d,radbcew4,radbcns4
@@ -1004,6 +1006,10 @@
 
 !--------------------------------------------------------------------
 
+        ! thin-boundary-layer model:  pressure-gradient acceleration at
+        ! the lowest level (as for ud_pgrad, below)
+        if( dotlm .and. nrk.eq.nrkmax ) call tlm_pg_save(uten,vten)
+
         IF( (doubud.or.dovbud.or.dowbud) .and. nrk.eq.nrkmax )THEN
           ! bug fix, 170725
           ! save velocity tendencies before pgrad calculations:
@@ -1280,6 +1286,8 @@
 
 !--------------------------------------------------------------------
 !  Diagnostics:
+
+      if( dotlm .and. nrk.eq.nrkmax ) call tlm_pg_diff(dt,ua,u3d,va,v3d)
 
       IF( doubud .and. nrk.eq.nrkmax .and. ud_pgrad.ge.1 )THEN
         ! pressure gradient accel:
@@ -1785,6 +1793,7 @@
         call comm_1s_start(pp3d,vw1,vw2,ve1,ve2,vs1,vs2,vn1,vn2,reqs_x)
 #endif
         call bcs(th3d)
+        if( rndm_bndry_prt.eq.1 ) call tor_bct(mtime,nrk,th3d)
         if( nest_read.eq.1 ) call nest_ghost_s(tnest,th3d,nv_th)
 #ifdef MPI
         call comm_3s_start(th3d,rw31,rw32,re31,re32,   &

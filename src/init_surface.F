@@ -11,6 +11,7 @@
 
       use input
       use constants
+      use tornado_module, only : znt_het,tor_znt,tor_landuse
       use module_sf_oml
       use ext_module, only : ext_sfc_land,ext_sfc_soil
 
@@ -124,6 +125,13 @@
           endif
         enddo
         enddo
+
+!----------
+!  tornado-vortex simulations:  land-use box (see tornado.F)
+
+      ELSEIF( initsfc.eq.5 ) THEN
+
+        call tor_landuse(xh,yh,xland,lu_index)
 
 !----------
 !  if initsfc is not 1,2:
@@ -260,6 +268,9 @@
         enddo
         enddo
       endif
+
+      ! roughness change at x = znt_xhet (tornado.F):
+      if( znt_het.eq.1 ) call tor_znt(xh,znt)
 
       if( testcase.eq.13 .and. (nx.gt.ny) )then
         ! UF Boundary Layer Wind Tunnel case:

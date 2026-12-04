@@ -37,7 +37,7 @@
   private
   public :: rnc_on, rnc_create, rnc_open, rnc_close,          &
             rnc_begin_field, rnc_put_slice, rnc_get_slice,    &
-            rnc_put_info, rnc_get_info, hdr_put, hdr_get
+            rnc_put_info, rnc_get_info, rnc_more_info, hdr_put, hdr_get
 
   ! .true. while a netCDF restart file is open (processor 0 only):
   logical :: rnc_on = .false.
@@ -387,6 +387,12 @@
     endif
     infoval(ninfo) = ival
     end subroutine rnc_put_info
+
+    logical function rnc_more_info()
+    ! .true. if the file has info items that have not been read yet
+    implicit none
+    rnc_more_info = ( iinfo.lt.ninfo )
+    end function rnc_more_info
 
     subroutine rnc_get_info(ival)
     implicit none
