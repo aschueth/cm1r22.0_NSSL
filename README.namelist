@@ -1161,6 +1161,8 @@
               2 = sea breeze test case from WRF
               3 = rough surface to west; smoother surface to east
               4 = coastline (land to west, ocean to east)
+              5 = land-use box:  luin inside xl..xr, ybot..ytop, luout
+                  outside, all land (see torsim_params below)
 
               for any other value:  you must initialize the surface conditions
               yourself in the "init_surface.F" file.
@@ -2263,6 +2265,10 @@
 
  ib_init  -  distribution of immersed boundaries 
              (see ib_module.F for more details)
+             1-5 = the cases in ib_module.F (default 4)
+             6   = building heights (m) read from the text file
+                   building.dat in the run directory:  ny lines of nx
+                   values, line j = row j (y) of the whole domain
 
  top_cd  -  drag coefficient (unitless) on top of immersed boundaries
 
@@ -2492,6 +2498,124 @@
   The domain is centred at (ctrlat, ctrlon), with x and y along the
   external grid.  The model date and time are set to the first external
   time, and (with icor=1) fcor = 2*Omega*sin(ctrlat).
+
+-------------------------------------------------------------------------
+
+  torsim_params section:  idealized tornado-vortex ("Fiedler chamber")
+                          simulations  (src/tornado.F;  every option is
+                          off by default)
+
+  tor_sim        -  1 = add an updraft forcing to the w equation:
+                        F = force * cos(pi/2 * beta)  for beta < 1, with
+                        beta = sqrt( ((x-xc)/bhradtor)**2 + ((y-yc)/bhradtor)**2
+                                    +((z-zctor)/bvradtor)**2 )
+                        centered at (centerx, centery, zctor).  (This is the
+                        r21 tornado-tree forcing, not testcase = 17.  r21's
+                        tor_move translation is not included.)
+  force          -  maximum forcing (m/s^2)                (default 0.359)
+  zctor          -  height of the center of the forcing (m)  (default 8000)
+  bhradtor       -  horizontal radius of the forcing (m)     (default 3000)
+  bvradtor       -  vertical radius of the forcing (m)       (default 7000)
+
+  rndm_bndry_prt -  1 = random theta perturbations, uniform in
+                        +-bndry_prt_mag, on open lateral boundaries (the
+                        halo and the outermost row), each RK step.  The
+                        random numbers are a hash of the grid point and
+                        the model time:  the same for any processor count
+                        and after restarts.
+  bndry_prt_mag  -  size of the perturbations (K)            (default 0.25)
+
+  znt_het        -  1 = roughness z01 for x < znt_xhet, z02 for x >= znt_xhet
+  z01, z02       -  (m)                          (defaults 0.01, 0.1)
+  znt_xhet       -  x of the change (m)          (default 2500)
+
+  xl, xr, ybot, ytop  -  the land-use box for initsfc = 5 (m)
+                         (defaults 3000, 4000, 0, 1000)
+  luin, luout    -  land-use categories inside / outside the box
+                    (defaults 18, 3;  see LANDUSE.TBL)
+
+  idebris, debris_num  -  accepted for r21 namelists; not used
+
+  recycle_circ   -  1 = circular eddy recycling (src/tor_recycle.F).
+                        Rings centered on (centerx, centery), below
+                        recycle_depth_m, recycle_width_dx grid lengths wide
+                        (&param18; the grid length is min_dx):
+                          injection ring from recycle_inj_loc_m
+                          capture ring from recycle_cap_loc_m
+                        (radii, m;  the rings must not overlap and must
+                        fit in the domain).  A point of the injection ring
+                        at radius r takes the perturbation of the capture-
+                        ring point at radius r - recycle_inj_loc_m +
+                        recycle_cap_loc_m, same azimuth.  Perturbations are
+                        departures from the azimuthal mean averaged over
+                        azav_window;  radial/tangential wind perturbations
+                        are rotated to the injection azimuth.  u, v, w,
+                        theta, qv (imoist=1) and tke (if used) are relaxed
+                        toward mean + perturbation.
+                        Cannot be used with do_recycle_w/e/s/n (which are
+                        the stock straight-edge recycler).  The averaging
+                        history is written to cm1rst_XXXXXX_tazav.dat with
+                        each restart file (it must be present to restart).
+  recycle_tscale_fac - relaxation time scale, in time steps   (default 10)
+  recycle_spinup -  before this model time (s) there is no recycling;
+                    instead random perturbations of size recycle_prt_mag
+                    are added to u, v, w, theta in the injection ring
+                    every step                               (default 1800)
+  recycle_prt_mag - size of those perturbations (m/s, K)     (default 0.25)
+  recycle_wmean  -  0 = the mean w is taken as zero (perturbation = w),
+                    1 = the azimuthal mean of w                (default 0)
+  azav_sample_dt -  time between samples of the azimuthal mean (s); at
+                    least one time step                        (default 1)
+  azav_window    -  length of the time average (s)           (default 300)
+
+  randcirc       -  random perturbations every step in the injection ring
+                    (without recycling;  ring from &param18 as above):
+                      0 = off   1 u   2 v   3 w   4 th   5 uv   6 uw
+                      7 uth   8 vw   9 vth   10 wth   11 uvw   12 uvth
+                      13 uwth   14 vwth   15 uvwth             (default 0)
+  randcirc_mag   -  size of those perturbations (m/s, K)     (default 0.25)
+
+-------------------------------------------------------------------------
+
+  tlm_params section:  thin-boundary-layer model ("TLM", Cabot 2000)
+                       under the lowest model level  (src/tlm.F;  off by
+                       default;  the r21 "tortble" code, with fixes)
+
+  The TLM is a fine vertical grid of nktlm levels in every column, from
+  the ground to the scalar level kcm1tlm, with spacing
+  dztlm = zh(kcm1tlm)/(nktlm-0.5):  u,v at (k-0.5)*dztlm (level nktlm is
+  at zh(kcm1tlm)), w and eddy viscosity at (k-1)*dztlm.  It carries its
+  own horizontal wind, advected (5th-order) by the TLM wind, with implicit
+  vertical diffusion, the model's pressure-gradient acceleration at the
+  lowest level, Coriolis and the large-scale pressure gradient (lspgrad),
+  and the model wind at level kcm1tlm at its top.  Its surface stress
+  replaces the model's surface stress.  Heat and moisture fluxes are
+  unchanged (sfcmodel).
+
+  Requires bbc = 3, no terrain, axisymm = 0, use_avg_sfc = .false.,
+  periodic or open lateral boundaries, and a run that calculates
+  stresses (cm1setup = 1, 3 or 4, or ipbl = 2, or horizturb = 1).
+
+  dotlm          -  .true. = use the TLM                     (default .false.)
+  nktlm          -  number of TLM levels (5..nz)             (default 20)
+  kcm1tlm        -  model level at the top of the TLM        (default 1)
+  tlm_bbc        -  lower boundary condition of the TLM:
+                      2 = no slip
+                      3 = semi-slip:  log law (getcecd, neutral) with the
+                          TLM wind at level tlm_kref       (default 3)
+  tlm_nu         -  TLM eddy viscosity:
+                      1 = mixing length:  (kappa*(z+z0))**2 * |dV/dz|
+                      2 = ust*kappa*(z+z0)  (Cabot 2000)   (default 2)
+  tlm_kref       -  TLM level of the log-law reference wind;
+                    0 = nint(nktlm/4)                      (default 0)
+  tlm_output     -  1 = write utlm, vtlm, wtlm, nuttlm (on TLM levels k
+                    = 1..nktlm, stored in model levels 1..nktlm of the
+                    output files), usttlm, and the pressure-gradient
+                    forcing upgtlm, vpgtlm                 (default 1)
+
+  utlm, vtlm are in restart files (read only with dotlm = .true.);  a
+  restart file without them (eg, a spin-up without the TLM) starts the
+  TLM from the model wind at level kcm1tlm, as a new run does.
 
 -------------------------------------------------------------------------
 

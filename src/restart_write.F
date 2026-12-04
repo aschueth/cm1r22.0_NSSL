@@ -58,6 +58,7 @@
       use input
       use lsnudge_module
       use autotrans_module, only : X_kal,P_kal,X_lqg,autotrans_step
+      use tlm_module, only : dotlm,nktlm,utlm,vtlm
 #ifdef MPI
       use mpi
 #endif
@@ -1976,6 +1977,26 @@
     ENDIF
 
     if(doinfo) call writeinfo(in_file,orecs,orecu,orecv,orecw,'  v0:')
+
+    !...................................................................
+    ! thin-boundary-layer model (tlm.F):  the last group, so that files
+    ! without it (older files) can still be read
+
+    IF( dotlm )THEN
+      in_file = in_file_yes
+      call writer(ni+1,nj,1,nktlm,nx+1,ny,utlm(ib,jb,1),'utlm    ',   &
+                  ni,nj,ngxy,myid,numprocs,nodex,nodey,orecu,ufile,   &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2iu,d2ju,d3iu,d3ju)
+      call writer(ni,nj+1,1,nktlm,nx,ny+1,vtlm(ib,jb,1),'vtlm    ',   &
+                  ni,nj,ngxy,myid,numprocs,nodex,nodey,orecv,vfile,   &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2iv,d2jv,d3iv,d3jv)
+    ELSE
+      in_file = in_file_no
+    ENDIF
+
+    if(doinfo) call writeinfo(in_file,orecs,orecu,orecv,orecw,'  tlm:')
 
     !...................................................................
 

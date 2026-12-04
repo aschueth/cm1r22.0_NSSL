@@ -58,15 +58,14 @@
 
       integer :: i,j,k,n,ierr
       real :: aa,hh,xc,xloc,yloc,foox,fooy,shift
+      real, dimension(:), allocatable :: zrow
       real, dimension(:,:), allocatable :: zsfoo
 
 
       ! Define immersed grid cells when do_ib = .true.
 
 
-      ! Set case here:
-
-      ib_init  =  4
+      ! The case is ib_init in &param20 (default 4).
 
 
 
@@ -177,6 +176,37 @@
         if( abs(xh(i)-centerx).le.250.0 .and. abs(yh(j)-centery).le.250.0 ) zsfoo(i,j) = 500.0
       enddo
       enddo
+
+    ENDIF
+
+    !c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c
+
+    IF( ib_init.eq.6 )THEN
+
+      ! building heights (m) from the text file building.dat:  ny lines of
+      ! nx values (line j = row j of the whole domain).  The halo is filled
+      ! by the exchanges below.
+
+      allocate( zrow(nx) )
+      open(unit=119,file='building.dat',status='old',iostat=n)
+      if( n.ne.0 )then
+        print *,'  ib_init = 6:  error opening building.dat '
+        call stopcm1
+      endif
+      do j=1,ny
+        read(119,*,iostat=n) zrow
+        if( n.ne.0 )then
+          print *,'  ib_init = 6:  error reading building.dat (expected ny lines of nx values) '
+          call stopcm1
+        endif
+        if( j.ge.myj1 .and. j.le.myj1-1+nj )then
+          do i=1,ni
+            zsfoo(i,j-myj1+1) = zrow(myi1-1+i)
+          enddo
+        endif
+      enddo
+      close(unit=119)
+      deallocate( zrow )
 
     ENDIF
 

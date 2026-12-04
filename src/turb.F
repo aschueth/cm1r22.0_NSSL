@@ -124,6 +124,7 @@
       use turbtend_module , only : turbsz,turbuz,turbvz
       use turbnba_module, only : turbnba,turbnba2
       use ib_module, only : ibib,ieib,jbib,jeib,kbib,keib,drag_obstacles
+      use tlm_module, only : dotlm,tlm_step,tlm_stress
       ! MMM phys:
       use mmm_physics_wrapper_module, only : ysu_wrapper,sf_sfclayrev_wrapper,cu_ntiedtke_wrapper
 #ifdef MPI
@@ -1710,6 +1711,13 @@
         call     gettau(xf,rxf,arf1,arf2,ust,stau,u1,v1,s1,ustt,ut,vt,st,rf,mf,dum1,dum2,dum3,dum4,dum5,dum6, &
                         kmh,kmv,t11,t12,t13,t22,t23,t33,ua,ugr,va,vgr,wa,avgsfcu,avgsfcv,avgsfcs,avgsfcsu,avgsfcsv,bndy,kbdy)
 
+      ENDIF
+
+      ! thin-boundary-layer model (tlm.F):  step, then its surface stress
+      ! replaces the one set in gettau
+      IF( dotlm )THEN
+        call tlm_step(dt,xh,xland,znt,ua,va)
+        call tlm_stress(rf,t13,t23,stau)
       ENDIF
 
       if( do_ib )then

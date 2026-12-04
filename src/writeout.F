@@ -58,6 +58,7 @@
       use ib_module, only : ibib,ieib,jbib,jeib,kbib,keib,kmaxib
       use sfcphys_module , only : stabil_funcs
       use eddy_recycle, only : do_recycle
+      use tlm_module, only : dotlm,tlm_output,nktlm,utlm,vtlm,wtlm,nut_tlm,ust_tlm,upg,vpg
 #ifdef MPI
       use mpi
 #endif
@@ -2059,6 +2060,67 @@
           do j=1,nj
           do i=1,ni
             dum2d(i,j) = sfctimavg(i,j,1)
+          enddo
+          enddo
+
+        call   write2d(dum2d,fnum,srec,nwrite,nloop,dat1,dat2,dat3,reqt,myi1p,myi2p,myj1p,myj2p,ncid,time_index,name_output(n_out),levs_output(n_out))
+    ENDIF
+
+  !.............................................
+
+    ! thin-boundary-layer model (tlm.F):  friction velocity of its log law
+    IF( dotlm .and. tlm_output.eq.1 )THEN
+      n_out = n_out + 1
+      name_output(n_out) = 'usttlm  '
+      desc_output(n_out) = 'TLM friction velocity'
+      unit_output(n_out) = 'm/s'
+      grid_output(n_out) = '2'     ! s=scalar pts (3d) ; u=u pts (3d) ; v=v pts (3d) ; w=w pts (3d) ; 2=2d scalar pts
+
+          !$omp parallel do default(shared)  &
+          !$omp private(i,j)
+          do j=1,nj
+          do i=1,ni
+            dum2d(i,j) = ust_tlm(i,j)
+          enddo
+          enddo
+
+        call   write2d(dum2d,fnum,srec,nwrite,nloop,dat1,dat2,dat3,reqt,myi1p,myi2p,myj1p,myj2p,ncid,time_index,name_output(n_out),levs_output(n_out))
+    ENDIF
+
+  !.............................................
+
+    IF( dotlm .and. tlm_output.eq.1 )THEN
+      n_out = n_out + 1
+      name_output(n_out) = 'upgtlm  '
+      desc_output(n_out) = 'TLM forcing: pressure-gradient accel (x), model level 1'
+      unit_output(n_out) = 'm/s2'
+      grid_output(n_out) = '2'     ! s=scalar pts (3d) ; u=u pts (3d) ; v=v pts (3d) ; w=w pts (3d) ; 2=2d scalar pts
+
+          !$omp parallel do default(shared)  &
+          !$omp private(i,j)
+          do j=1,nj
+          do i=1,ni
+            dum2d(i,j) = 0.5*(upg(i,j)+upg(i+1,j))
+          enddo
+          enddo
+
+        call   write2d(dum2d,fnum,srec,nwrite,nloop,dat1,dat2,dat3,reqt,myi1p,myi2p,myj1p,myj2p,ncid,time_index,name_output(n_out),levs_output(n_out))
+    ENDIF
+
+  !.............................................
+
+    IF( dotlm .and. tlm_output.eq.1 )THEN
+      n_out = n_out + 1
+      name_output(n_out) = 'vpgtlm  '
+      desc_output(n_out) = 'TLM forcing: pressure-gradient accel (y), model level 1'
+      unit_output(n_out) = 'm/s2'
+      grid_output(n_out) = '2'     ! s=scalar pts (3d) ; u=u pts (3d) ; v=v pts (3d) ; w=w pts (3d) ; 2=2d scalar pts
+
+          !$omp parallel do default(shared)  &
+          !$omp private(i,j)
+          do j=1,nj
+          do i=1,ni
+            dum2d(i,j) = 0.5*(vpg(i,j)+vpg(i,j+1))
           enddo
           enddo
 
@@ -7576,6 +7638,31 @@
 
   !.............................................
 
+    ! thin-boundary-layer model (tlm.F):  TLM level k, not model level k
+    IF( dotlm .and. tlm_output.eq.1 )THEN
+      n_out = n_out + 1
+      name_output(n_out) = 'utlm'
+      desc_output(n_out) = 'TLM u (TLM level k at z=(k-0.5)*dztlm)'
+      unit_output(n_out) = 'm/s'
+      grid_output(n_out) = 'u'     ! s=scalar pts (3d) ; u=u pts (3d) ; v=v pts (3d) ; w=w pts (3d) ; 2=2d scalar pts
+      levs_output(n_out) = min(nktlm,maxk)
+
+          dumu = 0.0
+
+          !$omp parallel do default(shared)  &
+          !$omp private(i,j,k)
+          do k=1,min(nktlm,maxk)
+          do j=1,nj
+          do i=1,ni+1
+            dumu(i,j,k) = utlm(i,j,k)
+          enddo
+          enddo
+          enddo
+        call   writeu(dumu,unum,urec,nwrite,nloop,dat1,dat2,dat3,reqt,myi1p,myi2p,myj1p,myj2p,ncid,time_index,name_output(n_out),levs_output(n_out))
+    ENDIF
+
+  !.............................................
+
     ! arbitrary output (out3d array)
 
 ! KLUDGE !
@@ -8033,6 +8120,31 @@
           enddo
         call   writev(dumv,vnum,vrec,nwrite,nloop,dat1,dat2,dat3,reqt,myi1p,myi2p,myj1p,myj2p,ncid,time_index,name_output(n_out),levs_output(n_out))
       endif
+    ENDIF
+
+  !.............................................
+
+    ! thin-boundary-layer model (tlm.F):  TLM level k, not model level k
+    IF( dotlm .and. tlm_output.eq.1 )THEN
+      n_out = n_out + 1
+      name_output(n_out) = 'vtlm'
+      desc_output(n_out) = 'TLM v (TLM level k at z=(k-0.5)*dztlm)'
+      unit_output(n_out) = 'm/s'
+      grid_output(n_out) = 'v'     ! s=scalar pts (3d) ; u=u pts (3d) ; v=v pts (3d) ; w=w pts (3d) ; 2=2d scalar pts
+      levs_output(n_out) = min(nktlm,maxk)
+
+          dumv = 0.0
+
+          !$omp parallel do default(shared)  &
+          !$omp private(i,j,k)
+          do k=1,min(nktlm,maxk)
+          do j=1,nj+1
+          do i=1,ni
+            dumv(i,j,k) = vtlm(i,j,k)
+          enddo
+          enddo
+          enddo
+        call   writev(dumv,vnum,vrec,nwrite,nloop,dat1,dat2,dat3,reqt,myi1p,myi2p,myj1p,myj2p,ncid,time_index,name_output(n_out),levs_output(n_out))
     ENDIF
 
   !.............................................
@@ -8981,6 +9093,56 @@
           enddo
         call   writew(dumw,wnum,wrec,nwrite,nloop,dat1,dat2,dat3,reqt,myi1p,myi2p,myj1p,myj2p,ncid,time_index,name_output(n_out),levs_output(n_out))
       ENDIF
+
+  !.............................................
+
+    ! thin-boundary-layer model (tlm.F):  TLM level k, not model level k
+    IF( dotlm .and. tlm_output.eq.1 )THEN
+      n_out = n_out + 1
+      name_output(n_out) = 'wtlm'
+      desc_output(n_out) = 'TLM w (TLM level k at z=(k-1)*dztlm)'
+      unit_output(n_out) = 'm/s'
+      grid_output(n_out) = 'w'     ! s=scalar pts (3d) ; u=u pts (3d) ; v=v pts (3d) ; w=w pts (3d) ; 2=2d scalar pts
+      levs_output(n_out) = min(nktlm,maxk+1)
+
+          dumw = 0.0
+
+          !$omp parallel do default(shared)  &
+          !$omp private(i,j,k)
+          do k=1,min(nktlm,maxk+1)
+          do j=1,nj
+          do i=1,ni
+            dumw(i,j,k) = wtlm(i,j,k)
+          enddo
+          enddo
+          enddo
+        call   writew(dumw,wnum,wrec,nwrite,nloop,dat1,dat2,dat3,reqt,myi1p,myi2p,myj1p,myj2p,ncid,time_index,name_output(n_out),levs_output(n_out))
+    ENDIF
+
+  !.............................................
+
+    ! thin-boundary-layer model (tlm.F):  TLM level k, not model level k
+    IF( dotlm .and. tlm_output.eq.1 )THEN
+      n_out = n_out + 1
+      name_output(n_out) = 'nuttlm'
+      desc_output(n_out) = 'TLM eddy viscosity (TLM level k at z=(k-1)*dztlm)'
+      unit_output(n_out) = 'm2/s'
+      grid_output(n_out) = 'w'     ! s=scalar pts (3d) ; u=u pts (3d) ; v=v pts (3d) ; w=w pts (3d) ; 2=2d scalar pts
+      levs_output(n_out) = min(nktlm,maxk+1)
+
+          dumw = 0.0
+
+          !$omp parallel do default(shared)  &
+          !$omp private(i,j,k)
+          do k=1,min(nktlm,maxk+1)
+          do j=1,nj
+          do i=1,ni
+            dumw(i,j,k) = nut_tlm(i,j,k)
+          enddo
+          enddo
+          enddo
+        call   writew(dumw,wnum,wrec,nwrite,nloop,dat1,dat2,dat3,reqt,myi1p,myi2p,myj1p,myj2p,ncid,time_index,name_output(n_out),levs_output(n_out))
+    ENDIF
 
   !.............................................
 

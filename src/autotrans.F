@@ -213,6 +213,7 @@ CONTAINS
   use misclibs
   use input
   use constants
+  use tlm_module, only : tlm_shift
 
 #ifdef MPI
   use mpi
@@ -706,6 +707,7 @@ call MPI_BCAST(Z_kalman,2,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,mpierr)! send ob
       enddo
 
 
+      call tlm_shift(umove-unew,vmove-vnew)
       umove = unew
       vmove = vnew
 
@@ -806,6 +808,7 @@ call MPI_BCAST(Z_kalman_1d,1,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,mpierr)! send
       enddo
 
 
+      call tlm_shift(umove-unew,0.0)
       umove = unew
 
 
@@ -950,6 +953,7 @@ call MPI_BCAST(Z_kalman_1d,1,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,mpierr)! send
 
   subroutine start_motion_supercell(u0,ua,u3d,v0,va,v3d,ug,vg,sigmaf)
   use input
+  use tlm_module, only : tlm_shift
   implicit none
   real, intent(inout), dimension(ib:ie+1,jb:je,kb:ke) :: u0,ua,u3d
   real, intent(inout), dimension(ib:ie,jb:je+1,kb:ke) :: v0,va,v3d
@@ -992,6 +996,7 @@ call MPI_BCAST(Z_kalman_1d,1,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,mpierr)! send
     vg(k) = vg(k) + (vmove - vnew)
   enddo
 
+  call tlm_shift(umove-unew,vmove-vnew)
   umove = unew
   vmove = vnew
 

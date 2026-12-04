@@ -121,6 +121,7 @@
 
       use input
       use nest_module, only : nest_ghost_s,nv_th,nv_pi,nv_q
+      use tornado_module, only : rndm_bndry_prt,tor_bct
       use constants, only : epsilon
       use bc_module, only : bcp,bcs,bcu,bcv,bcw,bc2d,bcwsfc
 #ifdef MPI
@@ -261,6 +262,7 @@
 #endif
 
           call bcs(th3d)
+          if( rndm_bndry_prt.eq.1 ) call tor_bct(mtime+dbldt,0,th3d)
           if( nest_read.eq.1 ) call nest_ghost_s(mtime+dbldt,th3d,nv_th)
 #ifdef MPI
           call comm_3s_start(th3d,rw31,rw32,re31,re32,   &
