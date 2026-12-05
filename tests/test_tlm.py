@@ -9,9 +9,7 @@
            the TLM stays horizontally uniform;  its momentum budget closes
            (du/dt from outputs 1 s apart = d(nu*du/dz)/dz), and the flux
            at the ground is ust**2, for tlm_nu = 1 and 2;  tlm_bbc = 2
-           runs.  (Not compared on 2 vs 4 processors:  stock CM1 already
-           differs there for this periodic column, and on 4 processors
-           loses horizontal uniformity after ~800 s, TLM or not.)
+           runs
   pg       the TLM pressure-gradient forcing equals the model's own
            ub_pgrad/vb_pgrad budget term at the lowest level
   ekman    uniform geostrophic flow with Coriolis (lspgrad = 1):  the
@@ -19,9 +17,14 @@
   rst      tornado box (tornado.F forcing) with the TLM:  restart at 300 s
            reproduces the run (binary and netCDF restart files);  a run
            restarted from a file without the TLM starts the TLM
-  np       tornado box with the TLM on 2 and 4 processors:  identical
+  np       tornado box with the TLM on 2 and 4 processors:  identical;
+           the periodic column (TLM on, 1200 s) on 1 (serial), 2 and 4
+           processors:  identical, and stays horizontally uniform.  (This
+           needs the build.sh flags that keep libmvec out:  with it, CM1
+           itself differs with the processor count.)
   sc       WK supercell (bbc = 3, sfcmodel = 1, imove = 1) with and
-           without the TLM;  restart (both formats);  2 vs 4 processors
+           without the TLM;  restart (both formats);  2 vs 4 processors,
+           TLM off and on:  identical
   sc_am    the supercell with automove = 1 (the TLM wind follows the
            domain-motion changes):  top level = model wind;  restart
 """
@@ -186,6 +189,17 @@ def t_np():
     run("tlm_np4", MPI, s, np=4, namelist=namelist(tor=True))
     w = compare("tlm_np2", "tlm_np4", "cm1out_t000003.nc")
     print("  2 vs 4 processors:  %s" % ("IDENTICAL" if w == 0.0 else "DIFFERENT (%g)" % w))
+    # periodic column, 1 (serial), 2 and 4 processors
+    s = dict(COL, timax=1200.0, **TLM)
+    run("tlm_colnp1", SER, s, namelist=namelist())
+    for n in (2, 4):
+        run("tlm_colnp%d" % n, MPI, s, np=n, namelist=namelist())
+    for n in (2, 4):
+        w = compare("tlm_colnp1", "tlm_colnp%d" % n, "cm1out_t000005.nc")
+        print("  periodic column, serial vs %d processors:  %s" % (n, "IDENTICAL" if w == 0.0 else "DIFFERENT (%g)" % w))
+    d = last("tlm_colnp4")
+    spread = max(float(np.ptp(a(d, v)[k])) for v in ("u", "prs", "utlm") for k in range(20))
+    print("  periodic column on 4 processors at 1200 s:  max horizontal spread (u, prs, utlm) = %.1e" % spread)
 
 
 def top_check(name):
