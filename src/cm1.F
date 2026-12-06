@@ -53,7 +53,7 @@
       use tornado_module, only : rndm_bndry_prt,tor_bct,recycle_circ
       use tor_recycle_module, only : tor_recy_init,tor_recy_write
       use tlm_module, only : dotlm,tlm_init,tlm_start,tlm_prepare
-      use ib7_module, only : ib7_setup,ib7_update
+      use ib7_module, only : ib7_setup,ib7_update,ib7_damage,ib7_rst_write
       use ib_module, only : ibib,ieib,jbib,jeib,kbib,keib,kmaxib, &
                             ib_flx_init,init_immersed_boundaries
       use eddy_recycle, only : irecywe,irecysn,jrecywe,jrecysn,krecy,nrecy,do_recycle
@@ -3675,7 +3675,9 @@
         ! one-way nest:  parent records for this time step
         if( nest_read.eq.1 ) call nest_need(mtime,mtime+dbldt,domainlocx,domainlocy)
 
-        ! buildings (ib_init = 7):  masks at the middle of this step
+        ! buildings (ib_init = 7):  damage from the wind so far, then the
+        ! masks at the middle of this step
+        if( do_ib .and. ib_init.eq.7 ) call ib7_damage(ua,va,xh,yh,xf,yf,sigma,domainlocx,domainlocy,dt,mtime)
         if( do_ib .and. ib_init.eq.7 ) call ib7_update(xh,yh,xf,yf,sigma,sigmaf,domainlocx,domainlocy,dt)
 
         ! solve1: pre-RK terms
@@ -4700,6 +4702,7 @@
                                dum1,dat1,dat2,dat3,reqt,myi1p,myi2p,myj1p,myj2p,confignum)
           ! end_restart_write
         if( recycle_circ.eq.1 ) call tor_recy_write(nrst)
+        if( do_ib .and. ib_init.eq.7 ) call ib7_rst_write(nrst)
         if(myid.eq.0) print *,'  next rsttim = ',rsttim
         IF( nrst.eq.0 )THEN
           ! 150820:  Write restart file if rstfrq=0 and stop
