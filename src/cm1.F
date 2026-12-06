@@ -53,6 +53,7 @@
       use tornado_module, only : rndm_bndry_prt,tor_bct,recycle_circ
       use tor_recycle_module, only : tor_recy_init,tor_recy_write
       use tlm_module, only : dotlm,tlm_init,tlm_start,tlm_prepare
+      use ib7_module, only : ib7_setup,ib7_update
       use ib_module, only : ibib,ieib,jbib,jeib,kbib,keib,kmaxib, &
                             ib_flx_init,init_immersed_boundaries
       use eddy_recycle, only : irecywe,irecysn,jrecywe,jrecysn,krecy,nrecy,do_recycle
@@ -2342,6 +2343,13 @@
                        ww31(1,1,1),ww32(1,1,1),we31(1,1,1),we32(1,1,1),           &
                        ws31(1,1,1),ws32(1,1,1),wn31(1,1,1),wn32(1,1,1),reqs_p)
 
+        ! buildings that move with the ground (ib7.F):  the arrays of
+        ! ib_init = 1..6 stay empty
+        IF( ib_init.eq.7 )THEN
+          call ib7_setup(sigmaf,recycle_circ.eq.1,dowr,outfile)
+          call ib7_update(xh,yh,xf,yf,sigma,sigmaf,domainlocx,domainlocy,dtl)
+        ENDIF
+
       ENDIF
 
       if( .not. allocated( hflxw ) ) allocate( hflxw(ibib:ieib,jbib:jeib,kmaxib) )
@@ -3666,6 +3674,9 @@
 
         ! one-way nest:  parent records for this time step
         if( nest_read.eq.1 ) call nest_need(mtime,mtime+dbldt,domainlocx,domainlocy)
+
+        ! buildings (ib_init = 7):  masks at the middle of this step
+        if( do_ib .and. ib_init.eq.7 ) call ib7_update(xh,yh,xf,yf,sigma,sigmaf,domainlocx,domainlocy,dt)
 
         ! solve1: pre-RK terms
         ! (tendencies held fixed during Runge-Kutta integration and acoustic sub-stepping)

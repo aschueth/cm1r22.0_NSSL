@@ -23,7 +23,7 @@
                         bndy,kbdy,                                        &
                         pw1,pw2,pe1,pe2,ps1,ps2,pn1,pn2,reqs_p)
 
-      use input, only : ib,ie,jb,je,kb,ke,itb,ite,jtb,jte,ktb,kte,imp,jmp,kmp,rmp,        &
+      use input, only : ib_init,ib,ie,jb,je,kb,ke,itb,ite,jtb,jte,ktb,kte,imp,jmp,kmp,rmp,        &
                         ni,nj,nk,nx,ny,myid,ibw,ibe,ibs,ibn,wbc,ebc,sbc,nbc,nsound,       &
                         axisymm,convinit,irbc,roflux,wnudge,convtime,t2_wnudge,           &
                         rdx,rdy,rdz,kdiv,zdeep,lamx,lamy,xcent,ycent,aconv,         &
@@ -38,6 +38,7 @@
 #endif
       use nest_module, only : nest_bnd_uv
       use ib_module, only : ibib,ieib,jbib,jeib,kbib,keib,zero_out_uv,zero_out_w
+      use ib7_module, only : ib7_force_uv,ib7_force_w,ib7_ptarget,ib7_press,ib7_mix,ib7_unmix,ib7_substep
 
       implicit none
 
@@ -252,6 +253,9 @@
       small_step_loop:  DO N=1,NLOOP
 
         if(timestats.ge.1) time_sound=time_sound+mytime()
+
+        ! buildings, cut cells:  masks at the middle of this acoustic step
+        IF( do_ib .and. ib_init.eq.7 ) call ib7_substep(xh,yh,xf,yf,sigma,sigmaf,(float(n)-0.5)*dts)
 
 !-----
 
@@ -541,7 +545,12 @@
       ENDIF
 
         IF( do_ib )THEN
-          call zero_out_uv(bndy,kbdy,u3d,v3d)
+          if( ib_init.eq.7 )then
+            call ib7_ptarget(ppd)
+            call ib7_force_uv(u3d,v3d,dts/dt,ua,va)
+          else
+            call zero_out_uv(bndy,kbdy,u3d,v3d)
+          endif
         ENDIF
 
       if(timestats.ge.1) time_sound=time_sound+mytime()
@@ -766,8 +775,16 @@
     ENDIF  doter
 
       IF( do_ib )THEN
-          call zero_out_w(bndy,kbdy,w3d)
+          if( ib_init.eq.7 )then
+            call ib7_force_w(w3d,dts/dt,wa)
+          else
+            call zero_out_w(bndy,kbdy,w3d)
+          endif
       ENDIF
+
+      ! buildings, cut cells (ib_init = 7, ib_smooth = 2):  fluxes through
+      ! faces partly covered by a building, until the time averages below
+      IF( do_ib .and. ib_init.eq.7 ) call ib7_mix(u3d,v3d,w3d)
 
 !-----------------------------------------------------------------------
 !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
@@ -973,6 +990,9 @@
 
   ENDIF  ps27c
 
+      ! buildings (ib_init = 7):  pressure inside them
+      IF( do_ib .and. ib_init.eq.7 ) call ib7_press(pp3d,ppd)
+
 !c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c
 
         IF( n.lt.nloop )THEN
@@ -1019,12 +1039,17 @@
         ENDDO
       endif
 
+      IF( do_ib .and. ib_init.eq.7 ) call ib7_unmix(u3d,v3d,w3d)
+
 !--------------------------------------------------------------------
 
       ENDDO  small_step_loop
 
 !  end of small steps
 !--------------------------------------------------------------------
+
+      ! buildings, cut cells:  masks back at the middle of the large step
+      IF( do_ib .and. ib_init.eq.7 ) call ib7_substep(xh,yh,xf,yf,sigma,sigmaf,-1.0)
 
       IF( nrk.eq.nrkmax )THEN
         ! pressure tendency term: save for next timestep:

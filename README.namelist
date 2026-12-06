@@ -2269,6 +2269,8 @@
              6   = building heights (m) read from the text file
                    building.dat in the run directory:  ny lines of nx
                    values, line j = row j (y) of the whole domain
+             7   = rectangular buildings that move with the ground,
+                   from a text file;  see building_params below
 
  top_cd  -  drag coefficient (unitless) on top of immersed boundaries
 
@@ -2616,6 +2618,90 @@
   utlm, vtlm are in restart files (read only with dotlm = .true.);  a
   restart file without them (eg, a spin-up without the TLM) starts the
   TLM from the model wind at level kcm1tlm, as a new run does.
+
+-------------------------------------------------------------------------
+
+  building_params section:  buildings that move with the ground
+                            (do_ib = .true., ib_init = 7;  src/ib7.F)
+
+  Rectangular buildings fixed to the ground.  With imove = 1 the ground
+  moves at (-umove,-vmove) in the model frame (as for the surface
+  stress), and so do the buildings;  with imove = 0 they are stationary.
+  Their positions follow from the domain location (domainlocx/y), which
+  is in the restart files.  (For the tornado chamber:  a translating
+  tornado is imove = 1 with umove,vmove = its motion.)
+
+  Method:  inside a building the velocity is set to that of the ground,
+  after every acoustic step (volume penalization).  A mask (0..1) at each
+  u, v, w point is 1 on and inside the walls and falls linearly to 0 one
+  grid length outside a wall, times the fraction of the point's cell
+  face covered by the building in the other two directions.  A building
+  whose walls lie on grid faces gets the same velocity points as the
+  static obstacles (ib_init = 1..6);  as it moves, the mask changes
+  continuously, so walls do not jump from one grid line to the next.  A
+  point with mask a relaxes toward the ground velocity by the fraction a
+  per time step.  The pressure inside a building relaxes toward the
+  average of its neighbours every acoustic step, so a moving building
+  does not release the (stagnation) pressure a cell had at its front when
+  the cell is uncovered at its back.  Wall drag (side_cd, top_cd) uses
+  the velocity relative to the building.  Subgrid TKE inside buildings is
+  removed;  TLM columns under buildings follow the ground.  The output
+  variable bndy is the solid volume fraction of each cell.
+
+  Cut cells (ib_smooth = 2, the default;  psolver = 2 or 7):  u, v, w
+  are the velocities of the air on the open part of each cell face, and
+  only faces covered completely are set to the ground velocity.  The flux
+  through a face is (1-c)*u + c*ub (c:  covered part of the face, ub:
+  building velocity), in the pressure equation (continuity) and in the
+  advection of scalars and momentum, so a cell cut by a moving wall loses
+  or gains exactly the volume the wall sweeps (Seo and Mittal 2011, J.
+  Comput. Phys. 230, 7347).  The covered parts are recomputed for every
+  acoustic step, at the building's position at that time.  The pressure
+  is relaxed only in cells inside a building completely.  For a
+  stationary building whose walls lie on grid faces, ib_smooth = 1 and 2
+  give the same result.
+
+  Tests (tests/test_ib7.py:  a 50 x 50 x 30 m building on a 5 m grid,
+  moving at 10 m/s through still air, against the same building at rest
+  in a 10 m/s wind, 180 s;  docs/ib7/README.md has the details):  the
+  steady pressure 1.5 grid lengths upstream of the front face agrees
+  within about 2 Pa (4% of the stagnation pressure;  5.5 Pa with
+  ib_smooth = 1), beside and above the building within 0.3 Pa, and the
+  mean force within about 3%.
+  Known limitation:  each time a moving wall enters a new grid cell
+  (frequency U/dx) a pressure pulse starts at the face and travels
+  upstream as a sound wave:  about 8 Pa at the front (15% of the
+  stagnation pressure, mean zero), 1-2 Pa beside and above the building
+  (4.5-5.5 Pa with ib_smooth = 1), 7% of the mean force.  It comes from
+  the 5th-order momentum advection near the wall, which reads the
+  velocities inside the building that jump as each cell is covered;  the
+  fixes that remove it also change the flow around a stationary building
+  (see docs/ib7/README.md).
+
+  Requires psolver = 1, 2, 6 or 7 (as for do_ib;  2 or 7 with
+  ib_smooth = 2), no terrain, axisymm = 0;
+  buildings must not overlap.  Periodic boundaries wrap the buildings.
+  Not included:  heat and moisture fluxes of the ground under a building
+  (unchanged), and buildings' own surface fluxes.
+
+  The buildings file:  one line per building, whitespace separated,
+  '#' lines and blank lines skipped:
+      id  xc  yc  zbase  hx  hy  hz
+  centre of the footprint (xc,yc) in model coordinates at the start
+  (domainlocx = domainlocy = 0;  CM1 centres the domain on x = y = 0),
+  base height zbase (>= 0), half widths hx, hy, and height hz (m).  Two
+  more columns (ub vb, from the r21 code) are allowed only as 0 0.
+
+  ib_buildings_file  -  the buildings file          (default 'buildings.dat')
+  ib_smooth      -  2 = cut cells (above);  1 = smooth mask (volume
+                    penalization only);  0 = sharp mask (a point is
+                    inside or not:  walls move in whole grid lengths;
+                    for comparison)                        (default 2)
+  ib_max_radius  -  buildings act only inside this radius (m) of
+                    (centerx,centery), fading in over ib_ramp_width;
+                    0 = 10 m inside the smaller recycling ring when
+                    recycle_circ = 1, else everywhere      (default 0)
+  ib_ramp_width  -  width (m) of that fade                 (default 100)
 
 -------------------------------------------------------------------------
 

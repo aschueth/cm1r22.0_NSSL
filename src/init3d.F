@@ -2380,6 +2380,7 @@
       use cm1libs , only : rslf,rsif
       use eddy_recycle, only : do_recycle,recy_inj_w,recy_inj_s,recy_inj_e,recy_inj_n,recy_width
       use ib_module, only : ibib,ieib,jbib,jeib,kbib,keib,kmaxib,zero_out_uv,zero_out_w
+      use ib7_module, only : ib7_force_uv,ib7_force_w,ib7_tke
       use adv_module, only : advu,advv,advw
       use poiss_module, only : poiss
 
@@ -2538,7 +2539,12 @@
 
 !------------------------------------------------------------------
 
-        IF( do_ib )THEN
+        IF( do_ib .and. ib_init.eq.7 )THEN
+          ! (a new run only:  a restart reads the state)
+          if( irst.eq.0 ) call ib7_force_uv(ua,va,1.0,ua,va)
+          if( irst.eq.0 ) call ib7_force_w(wa,1.0,wa)
+          if( irst.eq.0 .and. idoles .and. iusetke ) call ib7_tke(tkea)
+        ELSEIF( do_ib )THEN
           call zero_out_uv(bndy,kbdy,ua ,va )
           call zero_out_w(bndy,kbdy,wa )
           if( idoles .and. iusetke ) call zero_out_w(bndy,kbdy,tkea )

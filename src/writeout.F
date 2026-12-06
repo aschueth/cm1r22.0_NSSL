@@ -56,6 +56,7 @@
       use getcape_module, only : getcape
       use cm1libs , only : rslf,rsif
       use ib_module, only : ibib,ieib,jbib,jeib,kbib,keib,kmaxib
+      use ib7_module, only : ib7_frac_s
       use sfcphys_module , only : stabil_funcs
       use eddy_recycle, only : do_recycle
       use tlm_module, only : dotlm,tlm_output,nktlm,utlm,vtlm,wtlm,nut_tlm,ust_tlm,upg,vpg
@@ -7179,6 +7180,11 @@
 
           dum1 = 0.0
 
+        IF( ib_init.eq.7 )THEN
+          ! moving buildings:  solid volume fraction
+          desc_output(n_out) = 'building volume fraction'
+          call ib7_frac_s(xf,yf,sigmaf,domainlocx,domainlocy,dum1)
+        ELSE
           !$omp parallel do default(shared)  &
           !$omp private(i,j,k)
           do k=1,maxk
@@ -7188,6 +7194,7 @@
           enddo
           enddo
           enddo
+        ENDIF
         call   writes(dum1,fnum,srec,nwrite,nloop,dat1,dat2,dat3,reqt,myi1p,myi2p,myj1p,myj2p,ncid,time_index,name_output(n_out),levs_output(n_out),sigma,zs,zh,dum9)
       ENDIF
 

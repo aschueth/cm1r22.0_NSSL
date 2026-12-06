@@ -40,6 +40,7 @@
       use zarr_output, only : zarr_on,zarr_read_nml,zarr_bcast_nml,zarr_setup_check
       use tornado_module, only : tor_params_read,tor_params_print
       use tlm_module, only : tlm_params_read,tlm_params_print
+      use ib7_module, only : ib7_params_read,ib7_params_print
 #ifdef MPI
       use mpi
 #endif
@@ -3400,6 +3401,9 @@
       ! thin-boundary-layer model (&tlm_params, tlm.F):
       call tlm_params_read
       call tlm_params_print(dowr,outfile)
+
+      call ib7_params_read
+      call ib7_params_print(dowr,outfile)
       if(dowr) write(outfile,*) 'ctrlat    =',ctrlat
       if(dowr) write(outfile,*) 'ctrlon    =',ctrlon
       if(dowr) write(outfile,*) 'year      =',year

@@ -1,0 +1,852 @@
+--- a/src/Makefile
++++ b/src/Makefile
+@@ -232,7 +232,7 @@
+ 
+ # DEPENDENCIES : only dependencies after this line (don't remove the word DEPENDENCIES)
+ 
+-adv.o: constants.o input.o pdef.o adv_routines.o ib_module.o
++adv.o: constants.o input.o pdef.o adv_routines.o ib_module.o ib7.o
+ adv_routines.o: input.o constants.o pdef.o comm.o
+ anelp.o: constants.o input.o misclibs.o bc.o poiss.o comm.o
+ azimavg.o: input.o constants.o cm1libs.o writeout_nc.o comm.o bc.o
+--- a/src/adv.F
++++ b/src/adv.F
+@@ -956,6 +956,8 @@
+                                vadv_flx7,vadv_flx8,vadv_flx9,vadv_flx10,           &
+                                hadv_weno3,hadv_weno5,hadv_weno7,hadv_weno9,        &
+                                vadv_weno3,vadv_weno5,vadv_weno7,vadv_weno9
++      use ib7_module, only : ib7_ccon,ib7_ccflx_h,ib7_ccflx_v,ccfx,ccfy,ccfz
++      use input, only : ib_init
+       use ib_module, only : ibib,ieib,jbib,jeib,kbib,keib,kmaxib,  &
+                             ib_side_flx,ib_lwr_flx,ib_side_weno,ib_lwr_weno
+ 
+@@ -1137,6 +1139,13 @@
+       ENDIF
+     ENDIF
+ 
++    IF( do_ib .and. ib_init.eq.7 )THEN
++      IF( ib7_ccon() )THEN
++        call hadv_flx2( 2 ,ni+1,nj,nk,c1,c2,rru,rrv,ccfx,ccfy,u3d)
++        call ib7_ccflx_h( 2 ,ni+1,nj,nk,ccfx,ccfy,dumx,dumy,u3d,rho0)
++      ENDIF
++    ENDIF
++
+     !-------------------------------------------------------
+     !  open bc:  set hadv to zero at inflow
+ 
+@@ -1378,6 +1387,13 @@
+       ENDIF
+     ENDIF
+ 
++    IF( do_ib .and. ib_init.eq.7 )THEN
++      IF( ib7_ccon() )THEN
++        call vadv_flx2( 2 ,ni+1,nj,nk,c1,c2,rrw,ccfz,u3d)
++        call ib7_ccflx_v( 2 ,ni+1,nj,nk,ccfz,dumz)
++      ENDIF
++    ENDIF
++
+ !------
+ 
+     IF(terrain_flag)THEN
+@@ -1918,6 +1934,8 @@
+                                vadv_flx7,vadv_flx8,vadv_flx9,vadv_flx10,           &
+                                hadv_weno3,hadv_weno5,hadv_weno7,hadv_weno9,        &
+                                vadv_weno3,vadv_weno5,vadv_weno7,vadv_weno9
++      use ib7_module, only : ib7_ccon,ib7_ccflx_h,ib7_ccflx_v,ccfx,ccfy,ccfz
++      use input, only : ib_init
+       use ib_module, only : ibib,ieib,jbib,jeib,kbib,keib,kmaxib,  &
+                             ib_side_flx,ib_lwr_flx,ib_side_weno,ib_lwr_weno
+ 
+@@ -2101,6 +2119,13 @@
+       ENDIF
+     ENDIF
+ 
++    IF( do_ib .and. ib_init.eq.7 )THEN
++      IF( ib7_ccon() )THEN
++        call hadv_flx2( 3 ,ni,nj+1,nk,c1,c2,rru,rrv,ccfx,ccfy,v3d)
++        call ib7_ccflx_h( 3 ,ni,nj+1,nk,ccfx,ccfy,dumx,dumy,v3d,rho0)
++      ENDIF
++    ENDIF
++
+     !-------------------------------------------------------
+     !  open bc:  set hadv to zero at inflow
+ 
+@@ -2341,6 +2366,13 @@
+       ENDIF
+     ENDIF
+ 
++    IF( do_ib .and. ib_init.eq.7 )THEN
++      IF( ib7_ccon() )THEN
++        call vadv_flx2( 3 ,ni,nj+1,nk,c1,c2,rrw,ccfz,v3d)
++        call ib7_ccflx_v( 3 ,ni,nj+1,nk,ccfz,dumz)
++      ENDIF
++    ENDIF
++
+ !------
+ 
+     IF(terrain_flag)THEN
+@@ -2877,6 +2909,8 @@
+                                vadv_flx7,vadv_flx8,vadv_flx9,vadv_flx10,           &
+                                hadv_weno3,hadv_weno5,hadv_weno7,hadv_weno9,        &
+                                vadv_weno3,vadv_weno5,vadv_weno7,vadv_weno9
++      use ib7_module, only : ib7_ccon,ib7_ccflx_h,ib7_ccflx_v,ccfx,ccfy,ccfz
++      use input, only : ib_init
+       use ib_module, only : ibib,ieib,jbib,jeib,kbib,keib,kmaxib,  &
+                             ib_side_flx,ib_lwr_flx,ib_side_weno,ib_lwr_weno
+ 
+@@ -3044,6 +3078,13 @@
+       ENDIF
+     ENDIF
+ 
++    IF( do_ib .and. ib_init.eq.7 )THEN
++      IF( ib7_ccon() )THEN
++        call hadv_flx2( 4 ,ni,nj,nk+1,c1,c2,rru,rrv,ccfx,ccfy,w3d)
++        call ib7_ccflx_h( 4 ,ni,nj,nk+1,ccfx,ccfy,dumx,dumy,w3d,rho0)
++      ENDIF
++    ENDIF
++
+     !-------------------------------------------------------
+     !  open bc:  set hadv to zero at inflow
+ 
+@@ -3370,6 +3411,13 @@
+       ENDIF
+     ENDIF
+ 
++    IF( do_ib .and. ib_init.eq.7 )THEN
++      IF( ib7_ccon() )THEN
++        call vadv_flx2( 4 ,ni,nj,nk+1,c1,c2,rrw,ccfz,w3d)
++        call ib7_ccflx_v( 4 ,ni,nj,nk+1,ccfz,dumz)
++      ENDIF
++    ENDIF
++
+ !------
+ 
+       IF(terrain_flag)THEN
+--- a/src/ib7.F
++++ b/src/ib7.F
+@@ -97,7 +97,7 @@
+   public :: ib_buildings_file,ib_smooth,ib_max_radius,ib_ramp_width,     &
+             ib7_params_read,ib7_params_print,ib7_setup,ib7_update,         &
+             ib7_force_uv,ib7_force_w,ib7_drag,ib7_tke,ib7_frac_s,ib7_mu,ib7_mv, &
+-            ib7_ptarget,ib7_press,ib7_mix,ib7_unmix,ib7_mixflux,ib7_substep
++            ib7_ptarget,ib7_press,ib7_mix,ib7_unmix,ib7_mixflux,ib7_substep,ib7_dbg,genv,ib7_psave,ib7_extend,ib7_band,sw_band,bu,bv,bw,sw_ccband,ib7_ccon,ib7_ccflx_h,ib7_ccflx_v,ccfx,ccfy,ccfz
+ 
+   character(len=256) :: ib_buildings_file = 'buildings.dat'
+   integer :: ib_smooth     = 2         ! 2 = cut cells, 1 = smooth mask, 0 = sharp
+@@ -136,6 +136,22 @@
+   ! are in place (ib7_mix, ib7_unmix)
+   real, allocatable, dimension(:,:,:) :: cu,cv,cw,uo,vo,wo
+   real, parameter :: cfull = 0.9999
++  ! DEBUG (oscillation study)
++  double precision :: xscur = 0.0d0
++  integer :: dbgu = -2 , dbgj = 0 , dbgk = 0
++  integer :: sw_init = 0 , sw_nopress = 0 , sw_notarget = 0 , sw_nomixflux = 0 , sw_nomix = 0
++  real :: cf = 0.9999
++  integer :: sw_vf = 0 , sw_merge = 0 , sw_ext = -1
++  real, allocatable, dimension(:,:,:) :: ue,ve,we
++  integer, allocatable, dimension(:,:,:) :: mu_,mv_,mw_
++  real, allocatable, dimension(:,:,:) :: pold
++  integer, allocatable, dimension(:,:,:) :: mdir
++  integer :: sw_band = -1 , sw_bandr = 2
++  real, allocatable, dimension(:,:,:) :: bu,bv,bw
++  integer :: sw_cc = -1 , sw_cck = 2 , sw_ccnoap = 0 , sw_ccw = 0
++  real :: ccap = 1.0
++  integer :: sw_ccband = 0
++  real, allocatable, dimension(:,:,:) :: ccfx,ccfy,ccfz
+ 
+   CONTAINS
+ 
+@@ -566,9 +582,24 @@
+     endif
+     nbox = 0
+     ib7_mu = 0.0 ; ib7_mv = 0.0
++    if( .not.allocated(mdir) )then
++      allocate( pold(ib:ie,jb:je,kmx) , mdir(ib:ie,jb:je,kmx) ) ; pold = 0.0
++    endif
++    mdir = 0
+     if( nb.le.0 ) return
+ 
++    if( sw_init.eq.0 )then
++      sw_init = 1
++      sw_nopress = genv('IB7_NOPRESS') ; sw_notarget = genv('IB7_NOTARGET')
++      sw_nomixflux = genv('IB7_NOMIXFLUX') ; sw_nomix = genv('IB7_NOMIX')
++      if( genv('IB7_CFULL').gt.0 ) cf = 0.01*genv('IB7_CFULL')
++      sw_vf = genv('IB7_VF') ; sw_merge = genv('IB7_MERGE')
++      print *,'IB7 DEBUG vf merge ',sw_vf,sw_merge
++
++      print *,'IB7 DEBUG switches nopress notarget nomixflux nomix cf ',sw_nopress,sw_notarget,sw_nomixflux,sw_nomix,cf
++    endif
+     xs = dlx0 + dble(tofs)*dble(umove)
++    xscur = xs
+     ys = dly0 + dble(tofs)*dble(vmove)
+     xlen = dble(maxx-minx)
+     ylen = dble(maxy-miny)
+@@ -744,6 +775,17 @@
+           if( a.gt.0.0 )then
+             g = gate(xh(i),yh(j))
+             as(i,j,k) = min( 1.0 , as(i,j,k)+a*g )
++            if( a.lt.1.0 )then
++              if( cxv(i).gt.0.0 .and. cxv(i).lt.1.0 )then
++                mdir(i,j,k) = 1
++                if( x1.gt.xf(i) .and. x1.lt.xf(i+1) ) mdir(i,j,k) = -1
++              elseif( cyu(j).gt.0.0 .and. cyu(j).lt.1.0 )then
++                mdir(i,j,k) = 2
++                if( y1.gt.yf(j) .and. y1.lt.yf(j+1) ) mdir(i,j,k) = -2
++              elseif( czu(k).gt.0.0 .and. czu(k).lt.1.0 )then
++                mdir(i,j,k) = 3
++              endif
++            endif
+           endif
+         enddo
+         enddo
+@@ -821,9 +863,9 @@
+       do k=1,kmx
+         do j=1,nj
+         do i=1,ni+1
+-          if( cu(i,j,k).ge.cfull )then
++          if( cu(i,j,k).ge.cf )then
+             u3d(i,j,k) = ugr
+-          elseif( su(i,j,k).ne.0 .and. au(i,j,k).gt.0.0 )then
++          elseif( sw_notarget.eq.0 .and. su(i,j,k).ne.0 .and. au(i,j,k).gt.0.0 )then
+             a = au(i,j,k)
+             f = ugr + (ua(i+su(i,j,k),j,k)-ugr)*qu(i,j,k)
+             u3d(i,j,k) = f + (u3d(i,j,k)-f)*(1.0-a)**frac
+@@ -832,9 +874,9 @@
+         enddo
+         do j=1,nj+1
+         do i=1,ni
+-          if( cv(i,j,k).ge.cfull )then
++          if( cv(i,j,k).ge.cf )then
+             v3d(i,j,k) = vgr
+-          elseif( sv(i,j,k).ne.0 .and. av(i,j,k).gt.0.0 )then
++          elseif( sw_notarget.eq.0 .and. sv(i,j,k).ne.0 .and. av(i,j,k).gt.0.0 )then
+             a = av(i,j,k)
+             f = vgr + (va(i,j+sv(i,j,k),k)-vgr)*qv(i,j,k)
+             v3d(i,j,k) = f + (v3d(i,j,k)-f)*(1.0-a)**frac
+@@ -893,9 +935,9 @@
+       do k=1,kmx+1
+       do j=1,nj
+       do i=1,ni
+-        if( cw(i,j,k).ge.cfull )then
++        if( cw(i,j,k).ge.cf )then
+           w3d(i,j,k) = 0.0
+-        elseif( sw(i,j,k).ne.0 .and. aw(i,j,k).gt.0.0 )then
++        elseif( sw_notarget.eq.0 .and. sw(i,j,k).ne.0 .and. aw(i,j,k).gt.0.0 )then
+           a = aw(i,j,k)
+           f = wa(i,j,k+sw(i,j,k))*qw(i,j,k)
+           w3d(i,j,k) = f + (w3d(i,j,k)-f)*(1.0-a)**frac
+@@ -969,6 +1011,8 @@
+     real :: d
+ 
+     if( nb.le.0 ) return
++    IF( sw_vf.gt.0 .or. sw_merge.gt.0 ) call cutp(pp,ppd)
++    if( sw_nopress.ne.0 ) return
+     !$omp parallel do default(shared) private(i,j,k,d)
+     do k=1,kmx
+       do j=1,nj
+@@ -976,7 +1020,7 @@
+         if( as(i,j,k).gt.0.0 )then
+           if( ib_smooth.eq.2 )then
+             d = 0.0
+-            if( as(i,j,k).ge.cfull ) d = ptar(i,j,k)-pp(i,j,k)
++            if( as(i,j,k).ge.cf ) d = ptar(i,j,k)-pp(i,j,k)
+           else
+             d = as(i,j,k)*( ptar(i,j,k)-pp(i,j,k) )
+           endif
+@@ -989,6 +1033,436 @@
+ 
+     end subroutine ib7_press
+ 
++    subroutine ib7_extend(u3d,v3d,w3d,mode)
++    ! DEBUG:  field extension of covered velocities for advection
++    !   mode 1:  save, then fill covered faces from uncovered neighbours (3 layers)
++    !   mode 2:  restore
++    use input, only : ib,ie,jb,je,kb,ke
++    implicit none
++    real, intent(inout), dimension(ib:ie+1,jb:je,kb:ke) :: u3d
++    real, intent(inout), dimension(ib:ie,jb:je+1,kb:ke) :: v3d
++    real, intent(inout), dimension(ib:ie,jb:je,kb:ke+1) :: w3d
++    integer, intent(in) :: mode
++    integer :: i,j,k,sweep,n
++    real :: acc
++    if( nb.le.0 .or. ib_smooth.ne.2 ) return
++    if( sw_ext.lt.0 )then
++      sw_ext = genv('IB7_EXT')
++      print *,'IB7 DEBUG ext ',sw_ext
++      if( sw_ext.gt.0 )then
++        allocate( ue(ib:ie+1,jb:je,kb:ke) , ve(ib:ie,jb:je+1,kb:ke) , we(ib:ie,jb:je,kb:ke+1) )
++        allocate( mu_(ib:ie+1,jb:je,kb:ke) , mv_(ib:ie,jb:je+1,kb:ke) , mw_(ib:ie,jb:je,kb:ke+1) )
++      endif
++    endif
++    if( sw_ext.le.0 ) return
++    if( mode.eq.2 )then
++      u3d = ue ; v3d = ve ; w3d = we
++      return
++    endif
++    ue = u3d ; ve = v3d ; we = w3d
++    if( sw_ext.eq.4 )then
++      ! advected values = mixture (1-c)*u + c*ub  (continuous as c: 0 -> 1)
++      u3d(:,:,1:kmx) = u3d(:,:,1:kmx)+cu*(ugr-u3d(:,:,1:kmx))
++      v3d(:,:,1:kmx) = v3d(:,:,1:kmx)+cv*(vgr-v3d(:,:,1:kmx))
++      w3d(:,:,1:kmx+1) = w3d(:,:,1:kmx+1)*(1.0-cw)
++      return
++    endif
++    ! marker:  0 source (uncovered), -1 covered (to fill), s>0 filled in sweep s
++    mu_ = 0 ; mv_ = 0 ; mw_ = 0
++    if( sw_ext.eq.1 )then
++      where( cu(:,:,1:kmx).ge.cf ) mu_(:,:,1:kmx) = -1
++    endif
++    where( cv(:,:,1:kmx).ge.cf ) mv_(:,:,1:kmx) = -1
++    where( cw(:,:,1:kmx+1).ge.cf ) mw_(:,:,1:kmx+1) = -1
++    do sweep=1,3
++      do k=1,kmx
++      do j=jb+1,je-1
++      do i=ib+1,ie
++        if( mu_(i,j,k).eq.-1 )then
++          acc = 0.0 ; n = 0
++          call addn(mu_(i-1,j,k),u3d(i-1,j,k)) ; call addn(mu_(i+1,j,k),u3d(i+1,j,k))
++          call addn(mu_(i,j-1,k),u3d(i,j-1,k)) ; call addn(mu_(i,j+1,k),u3d(i,j+1,k))
++          if( k.gt.1 ) call addn(mu_(i,j,k-1),u3d(i,j,k-1))
++          call addn(mu_(i,j,k+1),u3d(i,j,k+1))
++          if( n.gt.0 )then
++            u3d(i,j,k) = acc/n ; mu_(i,j,k) = 100+sweep
++          endif
++        endif
++      enddo
++      enddo
++      enddo
++      do k=1,kmx
++      do j=jb+1,je
++      do i=ib+1,ie-1
++        if( mv_(i,j,k).eq.-1 )then
++          acc = 0.0 ; n = 0
++          call addn(mv_(i-1,j,k),v3d(i-1,j,k)) ; call addn(mv_(i+1,j,k),v3d(i+1,j,k))
++          if( sw_ext.lt.3 )then
++            call addn(mv_(i,j-1,k),v3d(i,j-1,k)) ; call addn(mv_(i,j+1,k),v3d(i,j+1,k))
++          if( k.gt.1 ) call addn(mv_(i,j,k-1),v3d(i,j,k-1))
++          call addn(mv_(i,j,k+1),v3d(i,j,k+1))
++          endif
++          if( n.gt.0 )then
++            v3d(i,j,k) = acc/n ; mv_(i,j,k) = 100+sweep
++          endif
++        endif
++      enddo
++      enddo
++      enddo
++      do k=2,kmx+1
++      do j=jb+1,je-1
++      do i=ib+1,ie-1
++        if( mw_(i,j,k).eq.-1 )then
++          acc = 0.0 ; n = 0
++          call addn(mw_(i-1,j,k),w3d(i-1,j,k)) ; call addn(mw_(i+1,j,k),w3d(i+1,j,k))
++          if( sw_ext.lt.3 )then
++            call addn(mw_(i,j-1,k),w3d(i,j-1,k)) ; call addn(mw_(i,j+1,k),w3d(i,j+1,k))
++          if( k.gt.2 ) call addn(mw_(i,j,k-1),w3d(i,j,k-1))
++          call addn(mw_(i,j,k+1),w3d(i,j,k+1))
++          endif
++          if( n.gt.0 )then
++            w3d(i,j,k) = acc/n ; mw_(i,j,k) = 100+sweep
++          endif
++        endif
++      enddo
++      enddo
++      enddo
++      ! points filled in this sweep become sources for the next
++      where( mu_.eq.100+sweep ) mu_ = sweep
++      where( mv_.eq.100+sweep ) mv_ = sweep
++      where( mw_.eq.100+sweep ) mw_ = sweep
++    enddo
++    contains
++      subroutine addn(m,val)
++      integer, intent(in) :: m
++      real, intent(in) :: val
++      if( m.ge.0 .and. m.lt.100 )then
++        acc = acc+val ; n = n+1
++      endif
++      end subroutine addn
++    end subroutine ib7_extend
++
++    subroutine ib7_band(xh,yh,xf,yf,sigma,sigmaf)
++    ! DEBUG:  weight (0..1) of 2nd-order momentum advection near buildings:
++    !   1 within sw_band cells of a building (Chebyshev distance in cells),
++    !   linear to 0 at sw_band+sw_bandr cells;  continuous in time
++    use input, only : ib,ie,jb,je,kb,ke,wbc,sbc,minx,maxx,miny,maxy
++    implicit none
++    real, intent(in), dimension(ib:ie) :: xh
++    real, intent(in), dimension(jb:je) :: yh
++    real, intent(in), dimension(ib:ie+1) :: xf
++    real, intent(in), dimension(jb:je+1) :: yf
++    real, intent(in), dimension(kb:ke) :: sigma
++    real, intent(in), dimension(kb:ke+1) :: sigmaf
++    integer :: n,i,j,k,ix,iy,nix,niy
++    double precision :: xlen,ylen,xc,yc
++    real :: x1,x2,y1,y2,z1,z2,dxc,dyc,dzc
++    if( sw_band.lt.0 )then
++      sw_band = genv('IB7_BAND')
++      if( genv('IB7_BANDR').gt.0 ) sw_bandr = genv('IB7_BANDR')
++      sw_ccband = genv('IB7_CCBAND')
++      print *,'IB7 DEBUG band ',sw_band,sw_bandr
++      if( sw_band.gt.0 ) allocate( bu(ib:ie+1,jb:je,kb:ke) , bv(ib:ie,jb:je+1,kb:ke) , bw(ib:ie,jb:je,kb:ke+1) )
++    endif
++    if( sw_band.le.0 ) return
++    bu = 0.0 ; bv = 0.0 ; bw = 0.0
++    xlen = dble(maxx-minx) ; ylen = dble(maxy-miny)
++    nix = 0 ; niy = 0
++    if( wbc.eq.1 ) nix = 1
++    if( sbc.eq.1 ) niy = 1
++    dxc = xf(ib+1)-xf(ib) ; dyc = yf(jb+1)-yf(jb)
++    do n=1,nb
++      xc = bxg(n) - xscur
++      yc = byg(n) - (dly0)
++      if( nix.eq.1 ) xc = dble(minx) + modulo( xc-dble(minx) , xlen )
++      if( niy.eq.1 ) yc = dble(miny) + modulo( yc-dble(miny) , ylen )
++      z1 = bz1(n) ; z2 = bz1(n)+bhz(n)
++      do iy=-niy,niy
++      do ix=-nix,nix
++        x1 = sngl( xc + dble(ix)*xlen - dble(bhx(n)) )
++        x2 = sngl( xc + dble(ix)*xlen + dble(bhx(n)) )
++        y1 = sngl( yc + dble(iy)*ylen - dble(bhy(n)) )
++        y2 = sngl( yc + dble(iy)*ylen + dble(bhy(n)) )
++        do k=kb,ke
++        do j=jb,je
++        do i=ib,ie+1
++          bu(i,j,k) = max( bu(i,j,k) , wb(xf(i),yh(j),sigma(k)) )
++        enddo
++        enddo
++        enddo
++        do k=kb,ke
++        do j=jb,je+1
++        do i=ib,ie
++          bv(i,j,k) = max( bv(i,j,k) , wb(xh(i),yf(j),sigma(k)) )
++        enddo
++        enddo
++        enddo
++        do k=kb,ke+1
++        do j=jb,je
++        do i=ib,ie
++          bw(i,j,k) = max( bw(i,j,k) , wb(xh(i),yh(j),sigmaf(k)) )
++        enddo
++        enddo
++        enddo
++      enddo
++      enddo
++    enddo
++    contains
++      real function wb(x,y,z)
++      real, intent(in) :: x,y,z
++      real :: d,dzl
++      dzl = sigmaf(min(ke,max(kb+1,2)))-sigmaf(min(ke,max(kb,1)))
++      d = max( max(x1-x,x-x2,0.0)/dxc , max(y1-y,y-y2,0.0)/dyc , max(z1-z,z-z2,0.0)/dzl )
++      wb = min( 1.0 , max( 0.0 , (float(sw_band+sw_bandr)-d)/float(sw_bandr) ) )
++      end function wb
++    end subroutine ib7_band
++
++    logical function ib7_ccon()
++    ! DEBUG:  cut-cell momentum fluxes on?
++    use input, only : ib,ie,jb,je,kb,ke
++    implicit none
++    if( sw_cc.lt.0 )then
++      sw_cc = genv('IB7_CC')
++      if( genv('IB7_CCK').gt.0 ) sw_cck = genv('IB7_CCK')
++      sw_ccnoap = genv('IB7_CCNOAP')
++      sw_ccw = genv('IB7_CCW')
++      if( genv('IB7_CCAP').gt.0 ) ccap = 0.01*genv('IB7_CCAP')
++      if( sw_ccnoap.ne.0 ) ccap = 0.0
++      print *,'IB7 DEBUG cc width ap ',sw_ccw,ccap
++      print *,'IB7 DEBUG cc k noap ',sw_cc,sw_cck,sw_ccnoap
++      if( sw_cc.gt.0 ) allocate( ccfx(ib:ie,jb:je,kb:ke) , ccfy(ib:ie,jb:je,kb:ke) , ccfz(ib:ie,jb:je,kb:ke) )
++    endif
++    ib7_ccon = ( sw_cc.gt.0 .and. nb.gt.0 .and. ib_smooth.eq.2 )
++    end function ib7_ccon
++
++    real function cval(stag,i,j,k)
++    ! closed fraction of the momentum cell (stag 2 u, 3 v, 4 w);  0 outside
++    use input, only : ib,ie,jb,je
++    implicit none
++    integer, intent(in) :: stag,i,j,k
++    cval = 0.0
++    if( k.lt.1 .or. i.lt.ib .or. j.lt.jb ) return
++    if( stag.eq.2 )then
++      if( k.le.kmx .and. i.le.ie+1 .and. j.le.je ) cval = cu(i,j,k)
++    elseif( stag.eq.3 )then
++      if( k.le.kmx .and. i.le.ie .and. j.le.je+1 ) cval = cv(i,j,k)
++    else
++      if( k.le.kmx+1 .and. i.le.ie .and. j.le.je ) cval = cw(i,j,k)
++    endif
++    end function cval
++
++    real function bval(stag,i,j,k)
++    ! band weight of the momentum point;  0 outside / when off
++    use input, only : ib,ie,jb,je,kb,ke
++    implicit none
++    integer, intent(in) :: stag,i,j,k
++    bval = 0.0
++    if( sw_ccband.eq.0 .or. sw_band.le.0 ) return
++    if( i.lt.ib .or. j.lt.jb .or. k.lt.kb ) return
++    if( stag.eq.2 )then
++      if( i.le.ie+1 .and. j.le.je .and. k.le.ke ) bval = bu(i,j,k)
++    elseif( stag.eq.3 )then
++      if( i.le.ie .and. j.le.je+1 .and. k.le.ke ) bval = bv(i,j,k)
++    else
++      if( i.le.ie .and. j.le.je .and. k.le.ke+1 ) bval = bw(i,j,k)
++    endif
++    end function bval
++
++    real function phib(stag)
++    integer, intent(in) :: stag
++    phib = 0.0
++    if( stag.eq.2 ) phib = ugr
++    if( stag.eq.3 ) phib = vgr
++    end function phib
++
++    subroutine ib7_ccflx_h(stag,ix,jy,kz,f2x,f2y,dumx,dumy,a,rho0)
++    ! DEBUG:  cut-cell horizontal momentum fluxes:
++    !   F = (1-s)*F5 + s*F2 - ap*Ms*(phi2-phib)
++    !   s:   K * max closed fraction of the outer stencil points (0..1)
++    !   ap:  closed fraction of the face (mean of the two cells);
++    !        Ms: mass flux of the building through the face
++    use input, only : ib,ie,jb,je,kb,ke,ngxy,ngz
++    implicit none
++    integer, intent(in) :: stag,ix,jy,kz
++    real, intent(in), dimension(ib:ie,jb:je,kb:ke) :: f2x,f2y,rho0
++    real, intent(inout), dimension(ib:ie,jb:je,kb:ke) :: dumx,dumy
++    real, intent(in), dimension(1-ngxy:ix+ngxy,1-ngxy:jy+ngxy,1-ngz:kz+ngz) :: a
++    integer :: i,j,k,o,l,r,kk,m
++    real :: sx,ap,p2,ms
++    kk = min(kz,kmx+3+max(0,sw_band+sw_bandr))
++    ! x faces
++    o = 0 ; if( stag.eq.2 ) o = 1
++    do k=1,kk
++    do j=1,jy
++    do i=max(ib,1-ngxy+3),min(ie,ix+1)
++      l = i-1+o ; r = i+o
++      sx = 0.0
++      do m=1,2+sw_ccw
++        sx = max( sx , cval(stag,l-m,j,k) , cval(stag,r+m,j,k) )
++      enddo
++      sx = min( 1.0 , sw_cck*sx )
++      sx = max( sx , bval(stag,l,j,k) , bval(stag,r,j,k) )
++      ap = ccap*0.5*( cval(stag,l,j,k)+cval(stag,r,j,k) )
++      if( sx.gt.0.0 .or. ap.gt.0.0 )then
++        p2 = 0.5*(a(l,j,k)+a(r,j,k))
++        ms = rho0(1,1,min(k,ke))*ugr
++        dumx(i,j,k) = (1.0-sx)*dumx(i,j,k) + sx*f2x(i,j,k) - ap*ms*(p2-phib(stag))
++      endif
++    enddo
++    enddo
++    enddo
++    ! y faces
++    o = 0 ; if( stag.eq.3 ) o = 1
++    do k=1,kk
++    do j=max(jb,1-ngxy+3),min(je,jy+1)
++    do i=1,ix
++      l = j-1+o ; r = j+o
++      sx = 0.0
++      do m=1,2+sw_ccw
++        sx = max( sx , cval(stag,i,l-m,k) , cval(stag,i,r+m,k) )
++      enddo
++      sx = min( 1.0 , sw_cck*sx )
++      sx = max( sx , bval(stag,i,l,k) , bval(stag,i,r,k) )
++      ap = ccap*0.5*( cval(stag,i,l,k)+cval(stag,i,r,k) )
++      if( sx.gt.0.0 .or. ap.gt.0.0 )then
++        p2 = 0.5*(a(i,l,k)+a(i,r,k))
++        ms = rho0(1,1,min(k,ke))*vgr
++        dumy(i,j,k) = (1.0-sx)*dumy(i,j,k) + sx*f2y(i,j,k) - ap*ms*(p2-phib(stag))
++      endif
++    enddo
++    enddo
++    enddo
++    end subroutine ib7_ccflx_h
++
++    subroutine ib7_ccflx_v(stag,ix,jy,kz,f2z,dumz)
++    ! DEBUG:  cut-cell vertical momentum fluxes (no building mass flux):
++    !   F = (1-s)*F5 + s*F2
++    use input, only : ib,ie,jb,je,kb,ke
++    implicit none
++    integer, intent(in) :: stag,ix,jy,kz
++    real, intent(in), dimension(ib:ie,jb:je,kb:ke) :: f2z
++    real, intent(inout), dimension(ib:ie,jb:je,kb:ke) :: dumz
++    integer :: i,j,k,o,l,r,kk,m
++    real :: sz
++    kk = min(kz,kmx+3+max(0,sw_band+sw_bandr))
++    o = 0 ; if( stag.eq.4 ) o = 1
++    do k=2-o,kk
++    do j=1,jy
++    do i=1,ix
++      l = k-1+o ; r = k+o
++      if( l.lt.1 ) cycle
++      sz = 0.0
++      do m=1,2+sw_ccw
++        sz = max( sz , cval(stag,i,j,l-m) , cval(stag,i,j,r+m) )
++      enddo
++      sz = min( 1.0 , sw_cck*sz )
++      sz = max( sz , bval(stag,i,j,l) , bval(stag,i,j,r) )
++      if( sz.gt.0.0 ) dumz(i,j,k) = (1.0-sz)*dumz(i,j,k) + sz*f2z(i,j,k)
++    enddo
++    enddo
++    enddo
++    end subroutine ib7_ccflx_v
++
++    subroutine ib7_psave(pp)
++    use input, only : ib,ie,jb,je,kb,ke
++    implicit none
++    real, intent(in), dimension(ib:ie,jb:je,kb:ke) :: pp
++    if( nb.le.0 .or. ib_smooth.ne.2 ) return
++    if( sw_vf.le.0 .and. sw_merge.le.0 ) return
++    pold(:,:,1:kmx) = pp(:,:,1:kmx)
++    end subroutine ib7_psave
++
++    subroutine cutp(pp,ppd)
++    ! DEBUG fixes:  pressure update of cut cells with their fluid volume
++    use input, only : ib,ie,jb,je,kb,ke,ni,nj
++    implicit none
++    real, intent(inout), dimension(ib:ie,jb:je,kb:ke) :: pp
++    real, intent(inout), optional, dimension(ib:ie,jb:je,kb:ke) :: ppd
++    integer :: i,j,k,i2,j2,k2,m
++    real :: f,d,dc,dn,pn,thr
++    if( sw_vf.gt.0 )then
++      do k=1,kmx
++      do j=1,nj
++      do i=1,ni
++        if( as(i,j,k).gt.0.0 .and. as(i,j,k).lt.cf )then
++          f = max( 1.0-as(i,j,k) , 0.01*sw_vf )
++          d = (pp(i,j,k)-pold(i,j,k))*(1.0/f-1.0)
++          pp(i,j,k) = pp(i,j,k)+d
++          if( present(ppd) ) ppd(i,j,k) = ppd(i,j,k)+d
++        endif
++      enddo
++      enddo
++      enddo
++    endif
++    if( sw_merge.gt.0 )then
++      thr = 0.01*sw_merge
++      do k=1,kmx
++      do j=1,nj
++      do i=1,ni
++        m = mdir(i,j,k)
++        if( m.ne.0 .and. as(i,j,k).gt.0.0 .and. as(i,j,k).lt.cf )then
++          f = 1.0-as(i,j,k)
++          if( f.lt.thr )then
++            i2 = i ; j2 = j ; k2 = k
++            if( abs(m).eq.1 ) i2 = i+sign(1,m)
++            if( abs(m).eq.2 ) j2 = j+sign(1,m)
++            if( abs(m).eq.3 ) k2 = k+sign(1,m)
++            if( k2.le.kmx .and. as(i2,j2,k2).le.0.0 )then
++              dc = pp(i,j,k)-pold(i,j,k)
++              dn = pp(i2,j2,k2)-pold(i2,j2,k2)
++              pn = ( f*pold(i,j,k)+pold(i2,j2,k2) + dc+dn )/(f+1.0)
++              if( present(ppd) )then
++                ppd(i,j,k) = ppd(i,j,k)+(pn-pp(i,j,k))
++                ppd(i2,j2,k2) = ppd(i2,j2,k2)+(pn-pp(i2,j2,k2))
++              endif
++              pp(i,j,k) = pn
++              pp(i2,j2,k2) = pn
++            endif
++          endif
++        endif
++      enddo
++      enddo
++      enddo
++    endif
++    end subroutine cutp
++
++    integer function genv(nm)
++    implicit none
++    character(len=*), intent(in) :: nm
++    character(len=64) :: v
++    integer :: l
++    call get_environment_variable(nm,v,length=l)
++    genv = 0
++    if( l.gt.0 ) read(v,*) genv
++    end function genv
++
++    subroutine ib7_dbg(u3d,v3d,w3d,pp)
++    use input, only : ib,ie,jb,je,kb,ke,ni,nj,rdx,rdy,rdz
++    implicit none
++    real, intent(in), dimension(ib:ie+1,jb:je,kb:ke) :: u3d
++    real, intent(in), dimension(ib:ie,jb:je+1,kb:ke) :: v3d
++    real, intent(in), dimension(ib:ie,jb:je,kb:ke+1) :: w3d
++    real, intent(in), dimension(ib:ie,jb:je,kb:ke) :: pp
++    integer :: i,j,k
++    real, dimension(ni) :: dx_,dy_,dz_
++    if( dbgu.eq.-2 )then
++      dbgu = -1
++      if( genv('IB7_DBG').gt.0 )then
++        dbgj = genv('IB7_DBGJ') ; dbgk = genv('IB7_DBGK')
++        dbgu = 77
++        open(unit=dbgu,file='ib7dbg.bin',access='stream',form='unformatted',status='replace')
++      endif
++    endif
++    if( dbgu.lt.0 ) return
++    j = dbgj ; k = dbgk
++    do i=1,ni
++      dx_(i) = (u3d(i+1,j,k)-u3d(i,j,k))*rdx
++      dy_(i) = (v3d(i,j+1,k)-v3d(i,j,k))*rdy
++      dz_(i) = (w3d(i,j,k+1)-w3d(i,j,k))*rdz
++    enddo
++    write(dbgu) xscur, pp(1:ni,j,k), u3d(1:ni+1,j,k), dx_, dy_, dz_, vo(1:ni,j+1,k), wo(1:ni,j,k+1), cv(1:ni,j+1,k), cw(1:ni,j,k+1)
++    end subroutine ib7_dbg
++
+ !-----------------------------------------------------------------------
+ !  Cut cells (ib_smooth = 2):  the u, v, w carried by the model are the
+ !  velocities of the fluid on the open part of each face.  The flux
+@@ -1013,6 +1487,7 @@
+     integer :: i,j,k
+ 
+     if( nb.le.0 .or. ib_smooth.ne.2 ) return
++    if( sw_nomix.ne.0 ) return
+     !$omp parallel do default(shared) private(i,j,k)
+     do k=1,kmx
+       do j=jb,je
+@@ -1049,6 +1524,7 @@
+     integer :: i,j,k
+ 
+     if( nb.le.0 .or. ib_smooth.ne.2 ) return
++    if( sw_nomix.ne.0 ) return
+     !$omp parallel do default(shared) private(i,j,k)
+     do k=1,kmx
+       do j=jb,je
+@@ -1085,6 +1561,7 @@
+     integer :: i,j,k
+ 
+     if( nb.le.0 .or. ib_smooth.ne.2 ) return
++    if( sw_nomixflux.ne.0 ) return
+     !$omp parallel do default(shared) private(i,j,k)
+     do k=1,kmx
+       do j=jb,je
+--- a/src/solve2.F
++++ b/src/solve2.F
+@@ -143,7 +143,7 @@
+       use misclibs, only : calccflquick,getdiv,getdivx,pdefq,check_for_stop
+       use module_mp_nssl_2mom, only : zscale, nssl_2mom_driver
+       use ib_module, only : ibib,ieib,jbib,jeib,kbib,keib,kmaxib,zero_out_w
+-      use ib7_module, only : ib7_tke,ib7_mixflux
++      use ib7_module, only : ib7_tke,ib7_mixflux,ib7_extend,ib7_band,sw_band,bu,bv,bw,sw_ccband
+ #ifdef MPI
+       use mpi
+       use comm_module, only : comm_1s_start,comm_1s_end,  &
+@@ -157,6 +157,10 @@
+       use bc_module, only : bcs2
+ #endif
+       implicit none
++      real, allocatable, save, dimension(:,:,:) :: dbu0,dbv0,dbw0,dbu5,dbv5,dbw5
++      integer :: ordh,ordv,bdl
++      real, save :: bdnu = -1.0
++      character(len=32) :: bdstr
+ 
+ !-----------------------------------------------------------------------
+ ! Arrays and variables passed into solve
+@@ -952,6 +956,15 @@
+         ENDIF
+       ENDIF
+ 
++          IF( do_ib .and. ib_init.eq.7 .and. sw_band.ne.0 )THEN
++            if( .not.allocated(dbu0) )then
++              allocate( dbu0(ib:ie+1,jb:je,kb:ke) , dbv0(ib:ie,jb:je+1,kb:ke) , dbw0(ib:ie,jb:je,kb:ke+1) )
++              allocate( dbu5(ib:ie+1,jb:je,kb:ke) , dbv5(ib:ie,jb:je+1,kb:ke) , dbw5(ib:ie,jb:je,kb:ke+1) )
++            endif
++            dbu0 = uten ; dbv0 = vten ; dbw0 = wten
++            call ib7_band(xh,yh,xf,yf,sigma,sigmaf)
++          ENDIF
++          IF( do_ib .and. ib_init.eq.7 ) call ib7_extend(u3d,v3d,w3d,1)
+           call advu(nrk   ,arh1,arh2,uh,xf,rxf,arf1,arf2,uf,vh,gz,rgz,gzu,mh,rho0,rr0,rf0,rrf0,dum1,dum2,dum3,dum4,dum5,dum6,dum7,divx, &
+                      rru,u3d,uten,rrv,rrw,rdsf,c1,c2,rho,dttmp,doubud,udiag,wprof,bndy,kbdy,hflxw,hflxe,hflxs,hflxn,vf,mf,v3d,w3d)
+           call advv(nrk   ,xh,rxh,arh1,arh2,uh,xf,vh,vf,gz,rgz,gzv,mh,rho0,rr0,rf0,rrf0,dum1,dum2,dum3,dum4,dum5,dum6,dum7,divx, &
+@@ -960,6 +973,70 @@
+                       dum1,dum2,dum3,dum4,dum5,dum6,dum7,divx,                       &
+                       rru,rrv,rrw,w3d  ,wten,rds,rdsf,c1,c2,rho,dttmp,               &
+                       dowbud ,wdiag,hadvordrv,vadvordrv,advwenov,bndy,kbdy,uf,vf,u3d,v3d,hflxw,hflxe,hflxs,hflxn,.true.)
++          IF( do_ib .and. ib_init.eq.7 ) call ib7_extend(u3d,v3d,w3d,2)
++          IF( do_ib .and. ib_init.eq.7 )THEN
++            IF( sw_band.gt.0 .and. sw_ccband.eq.0 )THEN
++              ! DEBUG:  2nd-order momentum advection in a band near the buildings
++              dbu5 = uten ; dbv5 = vten ; dbw5 = wten
++              uten = dbu0 ; vten = dbv0 ; wten = dbw0
++              ordh = hadvordrv ; ordv = vadvordrv
++              hadvordrv = 2 ; vadvordrv = 2
++          call advu(nrk   ,arh1,arh2,uh,xf,rxf,arf1,arf2,uf,vh,gz,rgz,gzu,mh,rho0,rr0,rf0,rrf0,dum1,dum2,dum3,dum4,dum5,dum6,dum7,divx, &
++                     rru,u3d,uten,rrv,rrw,rdsf,c1,c2,rho,dttmp,doubud,udiag,wprof,bndy,kbdy,hflxw,hflxe,hflxs,hflxn,vf,mf,v3d,w3d)
++          call advv(nrk   ,xh,rxh,arh1,arh2,uh,xf,vh,vf,gz,rgz,gzv,mh,rho0,rr0,rf0,rrf0,dum1,dum2,dum3,dum4,dum5,dum6,dum7,divx, &
++                     rru,rrv,v3d,vten,rrw,rdsf,c1,c2,rho,dttmp,dovbud,vdiag,wprof,bndy,kbdy,hflxw,hflxe,hflxs,hflxn,uf,mf,u3d,w3d)
++          call   advw(nrk   ,xh,rxh,arh1,arh2,uh,xf,vh,gz,rgz,mh,mf,rho0,rr0,rf0,rrf0,  &
++                      dum1,dum2,dum3,dum4,dum5,dum6,dum7,divx,                       &
++                      rru,rrv,rrw,w3d  ,wten,rds,rdsf,c1,c2,rho,dttmp,               &
++                      dowbud ,wdiag,2,2,advwenov,bndy,kbdy,uf,vf,u3d,v3d,hflxw,hflxe,hflxs,hflxn,.true.)
++              hadvordrv = ordh ; vadvordrv = ordv
++              uten = dbu5 + bu*(uten-dbu5)
++              vten = dbv5 + bv*(vten-dbv5)
++              wten = dbw5 + bw*(wten-dbw5)
++            ENDIF
++            IF( sw_band.gt.0 )THEN
++              ! DEBUG:  explicit 2nd-order (Laplacian) diffusion in the band:  nu = 0.1*IB7_BDIFF m2/s
++              if( bdnu.lt.0.0 )then
++                bdnu = 0.0
++                call get_environment_variable('IB7_BDIFF',bdstr,length=bdl)
++                if( bdl.gt.0 ) read(bdstr,*) bdnu
++                bdnu = 0.1*bdnu
++                print *,'IB7 DEBUG band diffusion nu ',bdnu
++              endif
++              IF( bdnu.gt.0.0 )THEN
++                do k=1,nk
++                do j=1,nj
++                do i=1,ni+1
++                  if( bu(i,j,k).gt.0.0 ) uten(i,j,k) = uten(i,j,k) + bdnu*bu(i,j,k)*(               &
++                     (u3d(i+1,j,k)-2.0*u3d(i,j,k)+u3d(i-1,j,k))*rdx*rdx                             &
++                    +(u3d(i,j+1,k)-2.0*u3d(i,j,k)+u3d(i,j-1,k))*rdy*rdy                             &
++                    +(u3d(i,j,k+1)-2.0*u3d(i,j,k)+u3d(i,j,k-1))*rdz*rdz )
++                enddo
++                enddo
++                enddo
++                do k=1,nk
++                do j=1,nj+1
++                do i=1,ni
++                  if( bv(i,j,k).gt.0.0 ) vten(i,j,k) = vten(i,j,k) + bdnu*bv(i,j,k)*(               &
++                     (v3d(i+1,j,k)-2.0*v3d(i,j,k)+v3d(i-1,j,k))*rdx*rdx                             &
++                    +(v3d(i,j+1,k)-2.0*v3d(i,j,k)+v3d(i,j-1,k))*rdy*rdy                             &
++                    +(v3d(i,j,k+1)-2.0*v3d(i,j,k)+v3d(i,j,k-1))*rdz*rdz )
++                enddo
++                enddo
++                enddo
++                do k=2,nk
++                do j=1,nj
++                do i=1,ni
++                  if( bw(i,j,k).gt.0.0 ) wten(i,j,k) = wten(i,j,k) + bdnu*bw(i,j,k)*(               &
++                     (w3d(i+1,j,k)-2.0*w3d(i,j,k)+w3d(i-1,j,k))*rdx*rdx                             &
++                    +(w3d(i,j+1,k)-2.0*w3d(i,j,k)+w3d(i,j-1,k))*rdy*rdy                             &
++                    +(w3d(i,j,k+1)-2.0*w3d(i,j,k)+w3d(i,j,k-1))*rdz*rdz )
++                enddo
++                enddo
++                enddo
++              ENDIF
++            ENDIF
++          ENDIF
+ 
+       IF( nrk.eq.nrkmax )THEN
+         IF( pdcomp .and. doubud .and. doubud .and. dowbud )THEN
+--- a/src/sounde.F
++++ b/src/sounde.F
+@@ -38,7 +38,7 @@
+ #endif
+       use nest_module, only : nest_bnd_uv
+       use ib_module, only : ibib,ieib,jbib,jeib,kbib,keib,zero_out_uv,zero_out_w
+-      use ib7_module, only : ib7_force_uv,ib7_force_w,ib7_ptarget,ib7_press,ib7_mix,ib7_unmix,ib7_substep
++      use ib7_module, only : ib7_force_uv,ib7_force_w,ib7_ptarget,ib7_press,ib7_mix,ib7_unmix,ib7_substep,ib7_dbg,ib7_psave
+ 
+       implicit none
+ 
+@@ -785,6 +785,7 @@
+       ! buildings, cut cells (ib_init = 7, ib_smooth = 2):  fluxes through
+       ! faces partly covered by a building, until the time averages below
+       IF( do_ib .and. ib_init.eq.7 ) call ib7_mix(u3d,v3d,w3d)
++      IF( do_ib .and. ib_init.eq.7 ) call ib7_psave(pp3d)
+ 
+ !-----------------------------------------------------------------------
+ !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+@@ -992,6 +993,7 @@
+ 
+       ! buildings (ib_init = 7):  pressure inside them
+       IF( do_ib .and. ib_init.eq.7 ) call ib7_press(pp3d,ppd)
++      IF( do_ib .and. ib_init.eq.7 ) call ib7_dbg(u3d,v3d,w3d,pp3d)
+ 
+ !c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c
+ 

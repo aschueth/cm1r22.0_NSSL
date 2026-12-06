@@ -377,18 +377,42 @@
 !  one call per sfc_and_turb:  advance (if dosolve) and then compute the
 !  TLM diagnostics (eddy viscosity, surface stress) from the new state
 
-    subroutine tlm_step(dt,xh,xland,znt,ua,va)
-    use input, only : ib,ie,jb,je,kb,ke,timestats,time_turb,mytime
+    subroutine tlm_step(dt,xh,xland,znt,ua,va,mu,mv)
+    use input, only : ib,ie,jb,je,kb,ke,ni,nj,umove,vmove,timestats,time_turb,mytime
     implicit none
     real, intent(in) :: dt
     real, intent(in), dimension(ib:ie) :: xh
     real, intent(in), dimension(ib:ie,jb:je) :: xland,znt
     real, intent(in), dimension(ib:ie+1,jb:je,kb:ke) :: ua
     real, intent(in), dimension(ib:ie,jb:je+1,kb:ke) :: va
+    ! buildings (ib_init = 7):  mask at the lowest model level;  columns
+    ! under a building are relaxed toward the ground velocity
+    real, intent(in), optional, dimension(ib:ie+1,jb:je) :: mu
+    real, intent(in), optional, dimension(ib:ie,jb:je+1) :: mv
+    integer :: i,j,k
 
     if( dosolve_tlm )then
       if( .not. have_diag ) call diag(xh,xland,znt)
       call advance(dt,ua,va)
+      if( present(mu) .and. present(mv) )then
+        !$omp parallel do default(shared) private(i,j,k)
+        do k=1,nktlm
+          do j=1,nj
+          do i=1,ni+1
+            if( mu(i,j).gt.0.0 ) utlm(i,j,k) = utlm(i,j,k) + min(1.0,mu(i,j))*(-umove-utlm(i,j,k))
+          enddo
+          enddo
+          do j=1,nj+1
+          do i=1,ni
+            if( mv(i,j).gt.0.0 ) vtlm(i,j,k) = vtlm(i,j,k) + min(1.0,mv(i,j))*(-vmove-vtlm(i,j,k))
+          enddo
+          enddo
+        enddo
+        call halo(utlm,1,0,nktlm)
+        call halo(vtlm,0,1,nktlm)
+        ! w from the new winds (as tlm_start does after a restart)
+        call continuity
+      endif
     endif
     call diag(xh,xland,znt)
     have_diag = .true.

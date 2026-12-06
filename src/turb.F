@@ -58,7 +58,7 @@
                    dowriteout,doazimwrite,dostat)
       ! end_sfc_and_turb
 
-      use input, only : ib,ie,jb,je,kb,ke,ni,nj,nk,nkp1,imoist,nest_toff,                &
+      use input, only : ib,ie,jb,je,kb,ke,ni,nj,nk,nkp1,imoist,nest_toff,ib_init,        &
                         ibm,iem,jbm,jem,kbm,kem,nqv,nqc,nqi,nql1,nql2,nqs1,nqs2,         &
                         nncc,nnci,iice,ptype,numq,nrain,                                 &
                         ibnba,ienba,jbnba,jenba,kbnba,kenba,                             &
@@ -125,6 +125,7 @@
       use turbnba_module, only : turbnba,turbnba2
       use ib_module, only : ibib,ieib,jbib,jeib,kbib,keib,drag_obstacles
       use tlm_module, only : dotlm,tlm_step,tlm_stress
+      use ib7_module, only : ib7_mu,ib7_mv
       ! MMM phys:
       use mmm_physics_wrapper_module, only : ysu_wrapper,sf_sfclayrev_wrapper,cu_ntiedtke_wrapper
 #ifdef MPI
@@ -1716,11 +1717,17 @@
       ! thin-boundary-layer model (tlm.F):  step, then its surface stress
       ! replaces the one set in gettau
       IF( dotlm )THEN
-        call tlm_step(dt,xh,xland,znt,ua,va)
+        if( do_ib .and. ib_init.eq.7 )then
+          ! buildings:  TLM columns under them follow the ground
+          call tlm_step(dt,xh,xland,znt,ua,va,ib7_mu,ib7_mv)
+        else
+          call tlm_step(dt,xh,xland,znt,ua,va)
+        endif
         call tlm_stress(rf,t13,t23,stau)
       ENDIF
 
-      if( do_ib )then
+      ! (ib_init = 7:  wall drag is in solve1, ib7_drag)
+      if( do_ib .and. ib_init.ne.7 )then
         if(     sgsmodel.le.4 )then
           call drag_obstacles(xh,yh,zh,zf,rho,rf,dum1,dum2,dum3,dum4,dum5,dum6,t11,t12,t13,t22,t23,t33,ua,va,wa,kbdy)
         elseif( sgsmodel.eq.5 .or. sgsmodel.eq.6 )then
