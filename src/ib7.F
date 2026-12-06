@@ -84,6 +84,32 @@
 !  10 m inside the smaller of the two recycling rings (no gate without
 !  recycling).
 !
+!  Damage (ib_damage = 1, 2):  buildings are destroyed progressively, in
+!  the damage states of Wienhoff (2021, M.S. thesis, Univ. of Illinois,
+!  sec. 4.4, Table 4.2, Fig. 4.13) for one- and two-family residences
+!  (EF-scale DI 2):  DOD 0-5 intact;  DOD 6 roof removed, the four
+!  exterior walls stand and the air enters the building;  DOD 7-8 two
+!  adjacent walls removed (ib_dod7_walls);  DOD 9+ everything removed.
+!  Each building is a list of boxes ("parts", ib7_parts):  intact, the
+!  body plus the roof (a stepped gable above the eave height, or a flat
+!  roof one grid level thick);  damaged, walls ib_wall_thick thick.  The
+!  wind of a building is the ground-relative horizontal wind at its roof
+!  height on a ring half a grid length outside its walls (in the
+!  building's frame), instantaneous or averaged over ib_dmg_tavg (3-s
+!  gust).  ib_damage = 1:  DOD 6, 7, 9 when the largest wind so far
+!  reaches the thresholds of Table 4.2 (LB, EXP or UB:  ib_dmg_bound) or
+!  ib_dmg_vthr.  ib_damage = 2:  fragility curves (Lombardo et al. 2023,
+!  JAMC 62, 781;  Roueche et al. 2017):  P(DOD >= d | V) lognormal, with
+!  median ib_frag_med(d) and dispersion ib_frag_beta(d);  each building
+!  draws one uniform number q at the start and has the largest d with
+!  P(DOD >= d | Vmax) >= q (Vmax:  its largest wind so far), which is the
+!  DOD drawn from the relative probabilities of Lombardo et al., and
+!  grows with Vmax;  DOD 9 becomes DOD 10 with probability ib_frag_p10.
+!  The samples are reduced to processor 0, which decides and broadcasts
+!  the states (no dependence on the processor count);  the state is in
+!  cm1rst_XXXXXX_ib7.dat for restarts, and changes are listed in
+!  ib7_damage.txt.
+!
 !  Restrictions:  no terrain, no axisymmetric grid, buildings must not
 !  overlap.
 !
@@ -97,18 +123,75 @@
   public :: ib_buildings_file,ib_smooth,ib_max_radius,ib_ramp_width,     &
             ib7_params_read,ib7_params_print,ib7_setup,ib7_update,         &
             ib7_force_uv,ib7_force_w,ib7_drag,ib7_tke,ib7_frac_s,ib7_mu,ib7_mv, &
-            ib7_ptarget,ib7_press,ib7_mix,ib7_unmix,ib7_mixflux,ib7_substep
+            ib7_ptarget,ib7_press,ib7_mix,ib7_unmix,ib7_mixflux,ib7_substep,   &
+            ib7_damage,ib7_rst_write
 
   character(len=256) :: ib_buildings_file = 'buildings.dat'
   integer :: ib_smooth     = 2         ! 2 = cut cells, 1 = smooth mask, 0 = sharp
   real    :: ib_max_radius = 0.0       ! gate radius (m);  0 = automatic
   real    :: ib_ramp_width = 100.0     ! gate ramp (m)
 
-  namelist /building_params/ ib_buildings_file,ib_smooth,ib_max_radius,ib_ramp_width
+  ! damage (see the header)
+  integer :: ib_damage     = 0         ! 0 none, 1 thresholds, 2 fragility curves
+  integer :: ib_dmg_wind   = 2         ! 1 instantaneous wind, 2 average over ib_dmg_tavg
+  real    :: ib_dmg_tavg   = 3.0       ! averaging time (s)
+  integer :: ib_dmg_bound  = 2         ! thresholds of Table 4.2:  1 LB, 2 EXP, 3 UB
+  real    :: ib_dmg_vthr(3) = 0.0      ! own thresholds for DOD 6, 7, 9 (m/s;  > 0 replaces)
+  real    :: ib_frag_med(9)  = 0.0     ! fragility:  median wind (m/s) of DOD >= 1..9 (0:  default)
+  real    :: ib_frag_beta(9) = 0.0     !             lognormal dispersion (0:  default)
+  ! defaults:  Roueche, Lombardo and Prevatt (2015, 12th Int. Conf. on
+  ! Applications of Statistics and Probability in Civil Engineering,
+  ! Table 1;  Joplin 2011, DI 2):  ln of the median wind in mph, and beta
+  real, parameter, dimension(9) :: frag_lnmph = (/ 4.32,4.47,4.58,4.72,4.81,4.81,5.01,5.12,5.25 /)
+  real, parameter, dimension(9) :: frag_beta0 = (/ 0.18,0.23,0.23,0.22,0.21,0.21,0.23,0.24,0.26 /)
+  ! EF-scale DI 2 thresholds (mph) of Wienhoff (2021) Table 4.2 for DOD
+  ! 6, 7(-8), 9(+):  LB, EXP, UB
+  real, parameter, dimension(3,3) :: thr_mph = reshape( (/ 104.0,113.0,142.0,   &
+                                                          122.0,132.0,170.0,   &
+                                                          142.0,153.0,198.0 /) , (/3,3/) )
+  real, parameter :: mph2ms = 0.44704
+  real    :: ib_frag_p10   = 0.04      ! P(DOD 10 | DOD 9)
+  integer :: ib_dmg_seed   = 1         ! random seed
+  integer :: ib_dod7_walls = 1         ! walls removed at DOD 7:  1 windward pair, 2 leeward, 3 random pair
+  real    :: ib_wall_thick = 0.0       ! wall thickness (m);  0 = dx
+  real    :: ib_dmg_z      = 0.0       ! wind height (m AGL);  0 = each building's roof height
+  real    :: ib_dmg_tstart = 0.0       ! no damage before this model time (s)
+
+  namelist /building_params/ ib_buildings_file,ib_smooth,ib_max_radius,ib_ramp_width, &
+                             ib_damage,ib_dmg_wind,ib_dmg_tavg,ib_dmg_bound,ib_dmg_vthr, &
+                             ib_frag_med,ib_frag_beta,ib_frag_p10,ib_dmg_seed,          &
+                             ib_dod7_walls,ib_wall_thick,ib_dmg_z,ib_dmg_tstart
 
   integer :: nb = 0
   double precision, allocatable, dimension(:) :: bxg,byg    ! centre at domainloc = 0
   real, allocatable, dimension(:) :: bz1,bhx,bhy,bhz
+  ! roof:  eave height above the base (0:  flat roof), ridge direction
+  ! (1 x, 2 y), flat-roof thickness, number of gable steps
+  real, allocatable, dimension(:) :: bhe,btr
+  integer, allocatable, dimension(:) :: brdg,bns
+  ! damage state:  degree of damage, removed walls (1 west, 2 east,
+  ! 4 south, 8 north), DOD 10 drawn
+  integer, allocatable, dimension(:) :: dod,wrm,d10
+  ! parts (boxes):  owner, extent relative to the building's centre (x, y)
+  ! and above ground (z)
+  integer :: npart = 0 , npmax = 0
+  integer, allocatable, dimension(:) :: pown
+  real, allocatable, dimension(:) :: px1,px2,py1,py2,pz1,pz2
+  real :: wthk = 0.0
+  ! wind samples:  first-1 and count per building, offsets from the
+  ! centre, height per building
+  integer :: nsamp = 0
+  integer, allocatable, dimension(:) :: soff,scnt
+  real, allocatable, dimension(:) :: sxo,syo,szs
+  real, allocatable, dimension(:,:) :: sbuf,rbuf
+  ! processor 0:  speed history (time, sample), step lengths, pointer,
+  ! time accumulated;  largest wind so far, random numbers
+  integer :: nbuf = 1 , hptr = 0
+  double precision :: htot = 0.0d0
+  real, allocatable, dimension(:,:) :: hbuf
+  real, allocatable, dimension(:) :: hdt,vpk,qrn
+  integer(kind=8) :: rngs = 1
+  real :: vthr(3) = 0.0
 
   integer :: kmx = 1                   ! levels touched (u,v:  1..kmx;  w:  1..kmx+1)
   real :: rgate = 0.0                  ! gate radius (0 = none)
@@ -167,6 +250,19 @@
     call MPI_BCAST(ib_smooth    ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
     call MPI_BCAST(ib_max_radius,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
     call MPI_BCAST(ib_ramp_width,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
+    call MPI_BCAST(ib_damage    ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+    call MPI_BCAST(ib_dmg_wind  ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+    call MPI_BCAST(ib_dmg_tavg  ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
+    call MPI_BCAST(ib_dmg_bound ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+    call MPI_BCAST(ib_dmg_vthr  ,3,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
+    call MPI_BCAST(ib_frag_med  ,9,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
+    call MPI_BCAST(ib_frag_beta ,9,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
+    call MPI_BCAST(ib_frag_p10  ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
+    call MPI_BCAST(ib_dmg_seed  ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+    call MPI_BCAST(ib_dod7_walls,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+    call MPI_BCAST(ib_wall_thick,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
+    call MPI_BCAST(ib_dmg_z     ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
+    call MPI_BCAST(ib_dmg_tstart,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
 #endif
 
     IF( do_ib .and. ib_init.eq.7 )THEN
@@ -174,6 +270,27 @@
         if( myid.eq.0 )then
           print *
           print *,'  8092: ib_init = 7 needs no terrain, axisymm = 0, ib_smooth = 0, 1 or 2 '
+          print *
+        endif
+        call stopcm1
+      endif
+      if( ib_damage.lt.0 .or. ib_damage.gt.2 .or. ib_dmg_wind.lt.1 .or. ib_dmg_wind.gt.2 .or.  &
+          ib_dmg_tavg.le.0.0 .or. ib_dmg_bound.lt.1 .or. ib_dmg_bound.gt.3 .or.               &
+          ib_dod7_walls.lt.1 .or. ib_dod7_walls.gt.3 .or. ib_wall_thick.lt.0.0 .or.           &
+          ib_frag_p10.lt.0.0 .or. ib_frag_p10.gt.1.0 .or. ib_dmg_z.lt.0.0 )then
+        if( myid.eq.0 )then
+          print *
+          print *,'  8098: building_params:  ib_damage = 0..2, ib_dmg_wind = 1..2, ib_dmg_tavg > 0, '
+          print *,'        ib_dmg_bound = 1..3, ib_dod7_walls = 1..3, ib_wall_thick >= 0, '
+          print *,'        0 <= ib_frag_p10 <= 1, ib_dmg_z >= 0 '
+          print *
+        endif
+        call stopcm1
+      endif
+      if( minval(ib_frag_med).lt.0.0 .or. minval(ib_frag_beta).lt.0.0 )then
+        if( myid.eq.0 )then
+          print *
+          print *,'  8099: ib_frag_med and ib_frag_beta must be >= 0 (0:  default) '
           print *
         endif
         call stopcm1
@@ -214,6 +331,21 @@
     write(outfile,*) 'ib_smooth         = ',ib_smooth
     write(outfile,*) 'ib_max_radius     = ',ib_max_radius
     write(outfile,*) 'ib_ramp_width     = ',ib_ramp_width
+    write(outfile,*) 'ib_damage         = ',ib_damage
+    if( ib_damage.ge.1 )then
+      write(outfile,*) 'ib_dmg_wind       = ',ib_dmg_wind
+      write(outfile,*) 'ib_dmg_tavg       = ',ib_dmg_tavg
+      write(outfile,*) 'ib_dmg_bound      = ',ib_dmg_bound
+      write(outfile,*) 'ib_dmg_vthr       = ',ib_dmg_vthr
+      write(outfile,*) 'ib_frag_med       = ',ib_frag_med
+      write(outfile,*) 'ib_frag_beta      = ',ib_frag_beta
+      write(outfile,*) 'ib_frag_p10       = ',ib_frag_p10
+      write(outfile,*) 'ib_dmg_seed       = ',ib_dmg_seed
+      write(outfile,*) 'ib_dod7_walls     = ',ib_dod7_walls
+      write(outfile,*) 'ib_wall_thick     = ',ib_wall_thick
+      write(outfile,*) 'ib_dmg_z          = ',ib_dmg_z
+      write(outfile,*) 'ib_dmg_tstart     = ',ib_dmg_tstart
+    endif
     write(outfile,*)
 
     end subroutine ib7_params_print
@@ -223,7 +355,7 @@
 !  recycling is on (automatic gate)
 
     subroutine ib7_setup(sigmaf,ringon,dowr,outfile)
-    use input, only : ib,ie,jb,je,kb,ke,nk,myid,recycle_cap_loc_m,recycle_inj_loc_m
+    use input, only : ib,ie,jb,je,kb,ke,nk,myid,recycle_cap_loc_m,recycle_inj_loc_m,dx
 #ifdef MPI
     use mpi
 #endif
@@ -261,6 +393,8 @@
     allocate( bxg(max(1,nb)) , byg(max(1,nb)) , bz1(max(1,nb)) , bhx(max(1,nb)) ,  &
               bhy(max(1,nb)) , bhz(max(1,nb)) )
     bxg = 0.0d0 ; byg = 0.0d0 ; bz1 = 0.0 ; bhx = 0.0 ; bhy = 0.0 ; bhz = 0.0
+    allocate( bhe(max(1,nb)) , btr(max(1,nb)) , brdg(max(1,nb)) , bns(max(1,nb)) )
+    bhe = 0.0 ; btr = 0.0 ; brdg = 0 ; bns = 0
 
     if( myid.eq.0 )then
       n = 0
@@ -270,11 +404,17 @@
         line = adjustl(line)
         if( len_trim(line).eq.0 .or. line(1:1).eq.'#' ) cycle
         n = n + 1
-        ! id xc yc zbase hx hy hz [ub vb]
+        ! id xc yc zbase hx hy hz [he [ridge]]
         v = 0.0d0
         read(line,*,iostat=ios) v(1:9)
         nf = 9
         if( ios.ne.0 )then
+          v = 0.0d0
+          read(line,*,iostat=ios) v(1:8)
+          nf = 8
+        endif
+        if( ios.ne.0 )then
+          v = 0.0d0
           read(line,*,iostat=ios) v(1:7)
           nf = 7
         endif
@@ -282,17 +422,22 @@
           print *,'  8094: cannot read building line ',n,':  ',trim(line)
           call stopcm1
         endif
-        if( nf.eq.9 .and. ( v(8).ne.0.0d0 .or. v(9).ne.0.0d0 ) )then
-          print *,'  8095: buildings move with the ground ((-umove,-vmove) with imove = 1); '
-          print *,'        the columns ub, vb must be 0 (or left out):  ',trim(line)
-          call stopcm1
-        endif
-        if( v(5).le.0.0d0 .or. v(6).le.0.0d0 .or. v(7).le.0.0d0 .or. v(4).lt.0.0d0 )then
-          print *,'  8096: building sizes must be > 0 and zbase >= 0:  ',trim(line)
+        if( v(5).le.0.0d0 .or. v(6).le.0.0d0 .or. v(7).le.0.0d0 .or. v(4).lt.0.0d0 .or.  &
+            v(8).lt.0.0d0 .or. nint(v(9)).lt.0 .or. nint(v(9)).gt.2 )then
+          print *,'  8096: building sizes must be > 0, zbase >= 0, he >= 0, ridge = 0, 1 or 2:  ',trim(line)
           call stopcm1
         endif
         bxg(n) = v(2) ; byg(n) = v(3)
         bz1(n) = v(4) ; bhx(n) = v(5) ; bhy(n) = v(6) ; bhz(n) = v(7)
+        ! eave height (a gable roof above it;  0 or >= hz:  flat roof), and
+        ! the ridge direction (0:  along the longer side)
+        bhe(n) = v(8)
+        if( bhe(n).ge.bhz(n) ) bhe(n) = 0.0
+        brdg(n) = nint(v(9))
+        if( brdg(n).eq.0 )then
+          brdg(n) = 1
+          if( bhy(n).gt.bhx(n) ) brdg(n) = 2
+        endif
       enddo
       close(unit=121)
     endif
@@ -304,6 +449,8 @@
       call MPI_BCAST(bhx,nb,MPI_REAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(bhy,nb,MPI_REAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(bhz,nb,MPI_REAL,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(bhe,nb,MPI_REAL,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(brdg,nb,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
     endif
 #endif
 
@@ -342,11 +489,44 @@
     allocate( uo(ib:ie+1,jb:je,kmx) , vo(ib:ie,jb:je+1,kmx) , wo(ib:ie,jb:je,kmx+1) )
     cu = 0.0 ; cv = 0.0 ; cw = 0.0 ; uo = 0.0 ; vo = 0.0 ; wo = 0.0
 
+    ! roofs:  flat-roof thickness (one grid level at the top), gable steps
+    ! (one per grid level between the eave and the ridge)
+    do n=1,nb
+      ztop = bz1(n)+bhz(n)
+      k = 1
+      do while( k.lt.nk .and. sigmaf(k+1).lt.ztop )
+        k = k+1
+      enddo
+      btr(n) = min( 0.5*bhz(n) , sigmaf(k+1)-sigmaf(k) )
+      if( bhe(n).gt.0.0 )then
+        k = 1
+        do while( k.lt.nk .and. sigmaf(k+1).le.bz1(n)+bhe(n) )
+          k = k+1
+        enddo
+        bns(n) = max( 1 , min( 50 , nint( (bhz(n)-bhe(n))/(sigmaf(k+1)-sigmaf(k)) ) ) )
+      endif
+    enddo
+    wthk = ib_wall_thick
+    if( wthk.le.0.0 ) wthk = dx
+
+    ! parts:  at most the intact parts, or four walls
+    allocate( dod(max(1,nb)) , wrm(max(1,nb)) , d10(max(1,nb)) )
+    dod = 0 ; wrm = 0 ; d10 = 0
+    npmax = 0
+    do n=1,nb
+      npmax = npmax + max( 4 , 1+bns(n) )
+    enddo
+    allocate( pown(max(1,npmax)) , px1(max(1,npmax)) , px2(max(1,npmax)) , py1(max(1,npmax)) ,  &
+              py2(max(1,npmax)) , pz1(max(1,npmax)) , pz2(max(1,npmax)) )
+
+    if( ib_damage.ge.1 ) call ib7_dmg_setup(sigmaf,dowr,outfile)
+    call ib7_parts
+
     if( dowr )then
       write(outfile,*)
       write(outfile,*) '  ib_init = 7:  ',nb,' buildings from ',trim(ib_buildings_file)
       do n=1,nb
-        write(outfile,'(4x,i5,7f12.2)') n,bxg(n),byg(n),bz1(n),bhx(n),bhy(n),bhz(n)
+        write(outfile,'(4x,i5,7f12.2,i3,i4)') n,bxg(n),byg(n),bz1(n),bhx(n),bhy(n),bhz(n),bhe(n),brdg(n),bns(n)
       enddo
       write(outfile,*) '    levels used (kmx) = ',kmx
       write(outfile,*) '    gate radius (0 = none) = ',rgate
@@ -523,7 +703,7 @@
     real, intent(in), dimension(kb:ke+1) :: sigmaf
     real, intent(in) :: tofs
 
-    integer :: n,i,j,k,ix,iy,nix,niy,i1,i2,j1,j2,m
+    integer :: n,i,j,k,ix,iy,nix,niy,i1,i2,j1,j2,m,mp
     double precision :: xs,ys,xlen,ylen,xc,yc
     real :: x1,x2,y1,y2,z1,z2,g,a,d
     real, dimension(ib:ie+1) :: fxu,fxv,cxu,cxv
@@ -550,7 +730,7 @@
       as = 0.0
       cu = 0.0 ; cv = 0.0 ; cw = 0.0
       su = 0 ; sv = 0 ; sw = 0 ; qu = 0.0 ; qv = 0.0 ; qw = 0.0
-      allocate( boxes(4,max(1,9*nb)) )
+      allocate( boxes(4,max(1,9*npmax)) )
     else
       do m=1,nbox
         i1 = boxes(1,m) ; i2 = boxes(2,m) ; j1 = boxes(3,m) ; j2 = boxes(4,m)
@@ -577,14 +757,15 @@
     if( wbc.eq.1 ) nix = 1
     if( sbc.eq.1 ) niy = 1
 
-    bldg:  DO n=1,nb
+    bldg:  DO mp=1,npart
+      n = pown(mp)
       xc = bxg(n) - xs
       yc = byg(n) - ys
       ! periodic:  wrap into the domain, and use the images on each side
       if( nix.eq.1 ) xc = dble(minx) + modulo( xc-dble(minx) , xlen )
       if( niy.eq.1 ) yc = dble(miny) + modulo( yc-dble(miny) , ylen )
-      z1 = bz1(n)
-      z2 = bz1(n)+bhz(n)
+      z1 = pz1(mp)
+      z2 = pz2(mp)
 
       ! vertical factors (independent of the image)
       do k=1,kmx
@@ -603,10 +784,10 @@
 
       do iy=-niy,niy
       do ix=-nix,nix
-        x1 = sngl( xc + dble(ix)*xlen - dble(bhx(n)) )
-        x2 = sngl( xc + dble(ix)*xlen + dble(bhx(n)) )
-        y1 = sngl( yc + dble(iy)*ylen - dble(bhy(n)) )
-        y2 = sngl( yc + dble(iy)*ylen + dble(bhy(n)) )
+        x1 = sngl( xc + dble(ix)*xlen + dble(px1(mp)) )
+        x2 = sngl( xc + dble(ix)*xlen + dble(px2(mp)) )
+        y1 = sngl( yc + dble(iy)*ylen + dble(py1(mp)) )
+        y2 = sngl( yc + dble(iy)*ylen + dble(py2(mp)) )
         if( x2.lt.xf(ib)-100.0*(xf(ib+1)-xf(ib)) .or. x1.gt.xf(ie+1)+100.0*(xf(ie+1)-xf(ie)) ) cycle
         if( y2.lt.yf(jb)-100.0*(yf(jb+1)-yf(jb)) .or. y1.gt.yf(je+1)+100.0*(yf(je+1)-yf(je)) ) cycle
 
@@ -1205,7 +1386,7 @@
     real, intent(in), dimension(kb:ke+1) :: sigmaf
     double precision, intent(in) :: dlx,dly
     real, intent(inout), dimension(ib:ie,jb:je,kb:ke) :: dum
-    integer :: n,i,j,k,ix,iy,nix,niy
+    integer :: n,i,j,k,ix,iy,nix,niy,mp
     double precision :: xc,yc,xlen,ylen
     real :: x1,x2,y1,y2,fz,fy,fx
 
@@ -1216,19 +1397,20 @@
     niy = 0
     if( wbc.eq.1 ) nix = 1
     if( sbc.eq.1 ) niy = 1
-    do n=1,nb
+    do mp=1,npart
+      n = pown(mp)
       xc = bxg(n) - dlx
       yc = byg(n) - dly
       if( nix.eq.1 ) xc = dble(minx) + modulo( xc-dble(minx) , xlen )
       if( niy.eq.1 ) yc = dble(miny) + modulo( yc-dble(miny) , ylen )
       do iy=-niy,niy
       do ix=-nix,nix
-        x1 = sngl( xc + dble(ix)*xlen - dble(bhx(n)) )
-        x2 = sngl( xc + dble(ix)*xlen + dble(bhx(n)) )
-        y1 = sngl( yc + dble(iy)*ylen - dble(bhy(n)) )
-        y2 = sngl( yc + dble(iy)*ylen + dble(bhy(n)) )
+        x1 = sngl( xc + dble(ix)*xlen + dble(px1(mp)) )
+        x2 = sngl( xc + dble(ix)*xlen + dble(px2(mp)) )
+        y1 = sngl( yc + dble(iy)*ylen + dble(py1(mp)) )
+        y2 = sngl( yc + dble(iy)*ylen + dble(py2(mp)) )
         do k=1,min(nk,kmx)
-          fz = ovl(sigmaf(k),sigmaf(k+1),bz1(n),bz1(n)+bhz(n))
+          fz = ovl(sigmaf(k),sigmaf(k+1),pz1(mp),pz2(mp))
           if( fz.le.0.0 ) cycle
           do j=jb,je
             fy = ovl(yf(j),yf(j+1),y1,y2)
@@ -1244,5 +1426,509 @@
     enddo
 
     end subroutine ib7_frac_s
+
+!-----------------------------------------------------------------------
+!  damage state -> geometry:  0 intact (DOD 0-5), 1 roof removed (DOD 6),
+!  2 two walls removed (DOD 7-8), 3 removed (DOD 9-10)
+
+    integer function geo(d)
+    implicit none
+    integer, intent(in) :: d
+    if( d.le.5 )then
+      geo = 0
+    elseif( d.eq.6 )then
+      geo = 1
+    elseif( d.le.8 )then
+      geo = 2
+    else
+      geo = 3
+    endif
+    end function geo
+
+!-----------------------------------------------------------------------
+!  the parts (boxes) of all buildings, from their damage state.  Intact:
+!  the body (to the eave), and the roof:  a gable of bns steps (one per
+!  grid level, each as wide as the gable at its middle height), or, for
+!  a flat roof, the body to the top.  Roof removed:  the four exterior
+!  walls (thickness wthk) to the eave (flat roof:  the top less btr);
+!  the walls normal to x run the full length in y.
+
+    subroutine ib7_parts
+    implicit none
+    integer :: n,s,keep
+    real :: hx,hy,t,zb,zt,ze,f,zlo,zhi,xw1,xw2
+
+    npart = 0
+    do n=1,nb
+      hx = bhx(n)
+      hy = bhy(n)
+      zb = bz1(n)
+      zt = bz1(n)+bhz(n)
+      if( bhe(n).gt.0.0 )then
+        ze = bz1(n)+bhe(n)
+      else
+        ze = zt-btr(n)
+      endif
+      select case( geo(dod(n)) )
+      case( 0 )
+        if( bhe(n).gt.0.0 )then
+          call addp(n,-hx,hx,-hy,hy,zb,ze)
+          do s=1,bns(n)
+            zlo = ze+(zt-ze)*float(s-1)/float(bns(n))
+            zhi = ze+(zt-ze)*float(s)/float(bns(n))
+            f = 1.0-(float(s)-0.5)/float(bns(n))
+            if( brdg(n).eq.1 )then
+              call addp(n,-hx,hx,-hy*f,hy*f,zlo,zhi)
+            else
+              call addp(n,-hx*f,hx*f,-hy,hy,zlo,zhi)
+            endif
+          enddo
+        else
+          call addp(n,-hx,hx,-hy,hy,zb,zt)
+        endif
+      case( 1:2 )
+        keep = 15-wrm(n)
+        t = min( wthk , hx , hy )
+        if( iand(keep,1).ne.0 ) call addp(n,-hx,-hx+t,-hy,hy,zb,ze)
+        if( iand(keep,2).ne.0 ) call addp(n,hx-t,hx,-hy,hy,zb,ze)
+        xw1 = -hx
+        if( iand(keep,1).ne.0 ) xw1 = -hx+t
+        xw2 = hx
+        if( iand(keep,2).ne.0 ) xw2 = hx-t
+        if( xw2.gt.xw1 )then
+          if( iand(keep,4).ne.0 ) call addp(n,xw1,xw2,-hy,-hy+t,zb,ze)
+          if( iand(keep,8).ne.0 ) call addp(n,xw1,xw2,hy-t,hy,zb,ze)
+        endif
+      case default
+      end select
+    enddo
+
+    contains
+
+      subroutine addp(n,a1,a2,b1,b2,c1,c2)
+      implicit none
+      integer, intent(in) :: n
+      real, intent(in) :: a1,a2,b1,b2,c1,c2
+      if( a2.le.a1 .or. b2.le.b1 .or. c2.le.c1 ) return
+      npart = npart+1
+      if( npart.gt.npmax )then
+        print *,'  8100: ib7_parts:  too many parts ',npart,npmax
+        call stopcm1
+      endif
+      pown(npart) = n
+      px1(npart) = a1 ; px2(npart) = a2
+      py1(npart) = b1 ; py2(npart) = b2
+      pz1(npart) = c1 ; pz2(npart) = c2
+      end subroutine addp
+
+    end subroutine ib7_parts
+
+!-----------------------------------------------------------------------
+!  random numbers in (0,1) (processor 0;  Park and Miller 1988, portable)
+
+    real function rnd()
+    implicit none
+    rngs = mod( 16807_8*rngs , 2147483647_8 )
+    rnd = sngl( dble(rngs)/2147483647.0d0 )
+    end function rnd
+
+!-----------------------------------------------------------------------
+!  index i in [lo,hi-1] with a(i) <= x < a(i+1) (clamped)
+
+    integer function locate(a,lo,hi,x)
+    implicit none
+    integer, intent(in) :: lo,hi
+    real, intent(in), dimension(lo:hi) :: a
+    real, intent(in) :: x
+    integer :: i1,i2,im
+    i1 = lo
+    i2 = hi
+    do while( i2-i1.gt.1 )
+      im = (i1+i2)/2
+      if( a(im).le.x )then
+        i1 = im
+      else
+        i2 = im
+      endif
+    enddo
+    locate = i1
+    end function locate
+
+!-----------------------------------------------------------------------
+!  damage:  thresholds, fragility parameters, wind samples, history,
+!  random numbers, restart, log
+
+    subroutine ib7_dmg_setup(sigmaf,dowr,outfile)
+    use input, only : kb,ke,myid,dx,dtl,adapt_dt,irst,rstnum
+#ifdef MPI
+    use mpi
+#endif
+    implicit none
+    real, intent(in), dimension(kb:ke+1) :: sigmaf
+    logical, intent(in) :: dowr
+    integer, intent(in) :: outfile
+    integer :: n,i,d,s,nxs,nys,ierr,ios
+    real :: ds,ax,ay
+    logical :: there
+
+    do i=1,3
+      vthr(i) = thr_mph(i,ib_dmg_bound)*mph2ms
+      if( ib_dmg_vthr(i).gt.0.0 ) vthr(i) = ib_dmg_vthr(i)
+    enddo
+    do d=1,9
+      if( ib_frag_med(d).le.0.0 ) ib_frag_med(d) = exp(frag_lnmph(d))*mph2ms
+      if( ib_frag_beta(d).le.0.0 ) ib_frag_beta(d) = frag_beta0(d)
+    enddo
+
+    ! samples:  a ring half a grid length outside the walls, points at
+    ! most dx apart (corners included)
+    allocate( soff(max(1,nb)) , scnt(max(1,nb)) , szs(max(1,nb)) , vpk(max(1,nb)) , qrn(max(1,nb)) )
+    ds = 0.5*dx
+    nsamp = 0
+    do n=1,nb
+      ax = bhx(n)+ds
+      ay = bhy(n)+ds
+      nxs = max( 1 , ceiling(2.0*ax/dx) )
+      nys = max( 1 , ceiling(2.0*ay/dx) )
+      soff(n) = nsamp
+      scnt(n) = 2*(nxs+1)+2*(nys-1)
+      nsamp = nsamp+scnt(n)
+      szs(n) = bz1(n)+bhz(n)
+      if( ib_dmg_z.gt.0.0 ) szs(n) = ib_dmg_z
+    enddo
+    allocate( sxo(max(1,nsamp)) , syo(max(1,nsamp)) , sbuf(2,max(1,nsamp)) , rbuf(2,max(1,nsamp)) )
+    do n=1,nb
+      ax = bhx(n)+ds
+      ay = bhy(n)+ds
+      nxs = max( 1 , ceiling(2.0*ax/dx) )
+      nys = max( 1 , ceiling(2.0*ay/dx) )
+      s = soff(n)
+      do i=0,nxs
+        s = s+1 ; sxo(s) = -ax+2.0*ax*float(i)/float(nxs) ; syo(s) = -ay
+        s = s+1 ; sxo(s) = -ax+2.0*ax*float(i)/float(nxs) ; syo(s) =  ay
+      enddo
+      do i=1,nys-1
+        s = s+1 ; sxo(s) = -ax ; syo(s) = -ay+2.0*ay*float(i)/float(nys)
+        s = s+1 ; sxo(s) =  ax ; syo(s) = -ay+2.0*ay*float(i)/float(nys)
+      enddo
+    enddo
+
+    ! history of the speeds (processor 0):  long enough for ib_dmg_tavg
+    ! (four times that with adaptive time steps)
+    nbuf = 1
+    if( ib_dmg_wind.eq.2 )then
+      nbuf = ceiling(ib_dmg_tavg/dtl)+2
+      if( adapt_dt.eq.1 ) nbuf = 4*nbuf
+    endif
+    if( myid.eq.0 )then
+      allocate( hbuf(nbuf,max(1,nsamp)) , hdt(nbuf) )
+    else
+      allocate( hbuf(1,1) , hdt(1) )
+    endif
+    hbuf = 0.0 ; hdt = 0.0 ; hptr = 0 ; htot = 0.0d0
+    vpk = 0.0 ; qrn = 0.0
+
+    ! one uniform random number per building (fragility curves)
+    rngs = mod( abs(int(ib_dmg_seed,8)) , 2147483646_8 )+1
+    do n=1,nb
+      qrn(n) = rnd()
+    enddo
+
+    if( irst.eq.1 ) call ib7_rst_read(rstnum)
+
+    if( myid.eq.0 )then
+      inquire(file='ib7_damage.txt',exist=there)
+      if( irst.eq.1 .and. there )then
+        open(unit=122,file='ib7_damage.txt',status='old',position='append',iostat=ios)
+      else
+        open(unit=122,file='ib7_damage.txt',status='replace',iostat=ios)
+        write(122,'(a)') '# time (s), building, DOD before, DOD after, wind (m/s), largest wind (m/s), '//  &
+                         'wind direction (deg, from), walls removed (W E S N)'
+      endif
+      if( ios.ne.0 )then
+        print *,'  8101: cannot open ib7_damage.txt'
+        call stopcm1
+      endif
+    endif
+
+    if( dowr )then
+      write(outfile,*)
+      write(outfile,*) '  building damage:  ib_damage = ',ib_damage,',  samples = ',nsamp,',  history = ',nbuf
+      write(outfile,'(a,3f8.2)') '     thresholds for DOD 6, 7, 9 (m/s):  ',vthr
+      write(outfile,'(a,9f7.2)') '     fragility medians (m/s):  ',ib_frag_med
+      write(outfile,'(a,9f7.2)') '     fragility dispersions:    ',ib_frag_beta
+      write(outfile,*)
+    endif
+
+    end subroutine ib7_dmg_setup
+
+!-----------------------------------------------------------------------
+!  damage, once per time step (before ib7_update):  the wind at the
+!  samples (ua, va:  the end of the last step), the damage state, the
+!  parts (dlx,dly:  domain location now;  dt:  the step)
+
+    subroutine ib7_damage(ua,va,xh,yh,xf,yf,sigma,dlx,dly,dt,mtime)
+    use input, only : ib,ie,jb,je,kb,ke,ni,nj,nk,myid,wbc,sbc,minx,maxx,miny,maxy,umove,vmove
+#ifdef MPI
+    use mpi
+#endif
+    implicit none
+    real, intent(in), dimension(ib:ie+1,jb:je,kb:ke) :: ua
+    real, intent(in), dimension(ib:ie,jb:je+1,kb:ke) :: va
+    real, intent(in), dimension(ib:ie) :: xh
+    real, intent(in), dimension(jb:je) :: yh
+    real, intent(in), dimension(ib:ie+1) :: xf
+    real, intent(in), dimension(jb:je+1) :: yf
+    real, intent(in), dimension(kb:ke) :: sigma
+    double precision, intent(in) :: dlx,dly,mtime
+    real, intent(in) :: dt
+
+    integer :: n,s,i,j,k,kk,nix,niy,nchg,dnew,dold,ierr,wx,wy,m
+    double precision :: xlen,ylen,xc,yc,xd,yd
+    real :: x,y,z,wxi,wyi,wz,uu,vv,v,vm,acc,tw,w,pn,p,um,vmn,dir
+    character(len=4) :: wstr
+
+    if( ib_damage.le.0 .or. nb.le.0 ) return
+
+    xlen = dble(maxx-minx)
+    ylen = dble(maxy-miny)
+    nix = 0
+    niy = 0
+    if( wbc.eq.1 ) nix = 1
+    if( sbc.eq.1 ) niy = 1
+
+    ! ground-relative wind at the samples in this processor's domain
+    sbuf = 0.0
+    DO n=1,nb
+      if( dod(n).ge.9 ) cycle
+      xc = bxg(n)-dlx
+      yc = byg(n)-dly
+      z = szs(n)
+      if( z.le.sigma(1) )then
+        k = 1
+        wz = 0.0
+      else
+        k = locate(sigma(1:nk),1,nk,z)
+        wz = min( 1.0 , (z-sigma(k))/(sigma(k+1)-sigma(k)) )
+      endif
+      kk = min(k+1,nk)
+      do s=soff(n)+1,soff(n)+scnt(n)
+        xd = xc+dble(sxo(s))
+        yd = yc+dble(syo(s))
+        if( nix.eq.1 ) xd = dble(minx) + modulo( xd-dble(minx) , xlen )
+        if( niy.eq.1 ) yd = dble(miny) + modulo( yd-dble(miny) , ylen )
+        x = sngl(xd)
+        y = sngl(yd)
+        if( x.ge.xf(1) .and. x.lt.xf(ni+1) .and. y.ge.yf(1) .and. y.lt.yf(nj+1) )then
+          ! u:  (xf, yh, sigma)
+          i = locate(xf(1:ni+1),1,ni+1,x)
+          j = locate(yh(0:nj+1),0,nj+1,y)
+          wxi = (x-xf(i))/(xf(i+1)-xf(i))
+          wyi = (y-yh(j))/(yh(j+1)-yh(j))
+          uu = (1.0-wz)*( (1.0-wyi)*((1.0-wxi)*ua(i,j  ,k )+wxi*ua(i+1,j  ,k ))       &
+                         +     wyi *((1.0-wxi)*ua(i,j+1,k )+wxi*ua(i+1,j+1,k )) )     &
+              +     wz *( (1.0-wyi)*((1.0-wxi)*ua(i,j  ,kk)+wxi*ua(i+1,j  ,kk))       &
+                         +     wyi *((1.0-wxi)*ua(i,j+1,kk)+wxi*ua(i+1,j+1,kk)) )
+          ! v:  (xh, yf, sigma)
+          i = locate(xh(0:ni+1),0,ni+1,x)
+          j = locate(yf(1:nj+1),1,nj+1,y)
+          wxi = (x-xh(i))/(xh(i+1)-xh(i))
+          wyi = (y-yf(j))/(yf(j+1)-yf(j))
+          vv = (1.0-wz)*( (1.0-wyi)*((1.0-wxi)*va(i,j  ,k )+wxi*va(i+1,j  ,k ))       &
+                         +     wyi *((1.0-wxi)*va(i,j+1,k )+wxi*va(i+1,j+1,k )) )     &
+              +     wz *( (1.0-wyi)*((1.0-wxi)*va(i,j  ,kk)+wxi*va(i+1,j  ,kk))       &
+                         +     wyi *((1.0-wxi)*va(i,j+1,kk)+wxi*va(i+1,j+1,kk)) )
+          sbuf(1,s) = uu+umove
+          sbuf(2,s) = vv+vmove
+        endif
+      enddo
+    ENDDO
+#ifdef MPI
+    call MPI_REDUCE(sbuf,rbuf,2*max(1,nsamp),MPI_REAL,MPI_SUM,0,MPI_COMM_WORLD,ierr)
+#else
+    rbuf = sbuf
+#endif
+
+    ! processor 0:  the wind of each building, the damage state
+    nchg = 0
+    IF( myid.eq.0 )THEN
+      if( ib_dmg_wind.eq.2 )then
+        hptr = mod(hptr,nbuf)+1
+        hdt(hptr) = dt
+        htot = htot+dble(dt)
+        do s=1,nsamp
+          hbuf(hptr,s) = sqrt( rbuf(1,s)**2 + rbuf(2,s)**2 )
+        enddo
+      endif
+      bldg:  DO n=1,nb
+        if( dod(n).ge.9 ) cycle
+        ! before ib_dmg_tstart:  the history only (the largest wind counts
+        ! from ib_dmg_tstart on)
+        if( mtime.lt.dble(ib_dmg_tstart)-1.0d-6 ) exit bldg
+        if( ib_dmg_wind.eq.2 .and. htot.lt.dble(ib_dmg_tavg)-1.0d-6 ) cycle
+        vm = 0.0
+        do s=soff(n)+1,soff(n)+scnt(n)
+          if( ib_dmg_wind.eq.1 )then
+            v = sqrt( rbuf(1,s)**2 + rbuf(2,s)**2 )
+          else
+            ! mean over the last ib_dmg_tavg seconds
+            acc = 0.0
+            tw = 0.0
+            i = hptr
+            do m=1,nbuf
+              w = min( hdt(i) , ib_dmg_tavg-tw )
+              acc = acc+w*hbuf(i,s)
+              tw = tw+w
+              if( tw.ge.ib_dmg_tavg*(1.0-1.0e-6) ) exit
+              i = i-1
+              if( i.lt.1 ) i = nbuf
+            enddo
+            v = acc/max(1.0e-20,tw)
+          endif
+          vm = max( vm , v )
+        enddo
+        vpk(n) = max( vpk(n) , vm )
+        dold = dod(n)
+        dnew = dold
+        if( ib_damage.eq.1 )then
+          if( vpk(n).ge.vthr(1) ) dnew = max(dnew,6)
+          if( vpk(n).ge.vthr(2) ) dnew = max(dnew,7)
+          if( vpk(n).ge.vthr(3) ) dnew = max(dnew,9)
+        elseif( vpk(n).gt.0.0 )then
+          ! largest d with P(DOD >= d | vpk) >= q (nested:  P nonincreasing in d)
+          pn = 1.0
+          do i=1,9
+            p = 0.5*erfc( -log(vpk(n)/ib_frag_med(i))/(ib_frag_beta(i)*sqrt(2.0)) )
+            pn = min( pn , p )
+            if( pn.ge.qrn(n) ) dnew = max(dnew,i)
+          enddo
+        endif
+        if( dnew.le.dold ) cycle
+        ! mean wind over the samples (direction;  walls)
+        um = 0.0
+        vmn = 0.0
+        do s=soff(n)+1,soff(n)+scnt(n)
+          um = um+rbuf(1,s)
+          vmn = vmn+rbuf(2,s)
+        enddo
+        um = um/float(scnt(n))
+        vmn = vmn/float(scnt(n))
+        if( geo(dnew).eq.2 .and. geo(dold).lt.2 )then
+          ! windward walls:  west if the wind blows toward +x, south if +y
+          wx = 2
+          if( um.ge.0.0 ) wx = 1
+          wy = 8
+          if( vmn.ge.0.0 ) wy = 4
+          if( ib_dod7_walls.eq.1 )then
+            wrm(n) = wx+wy
+          elseif( ib_dod7_walls.eq.2 )then
+            wrm(n) = (3-wx)+(12-wy)
+          else
+            ! a random adjacent pair:  0 west+south, 1 west+north, 2 east+south, 3 east+north
+            i = min( 3 , int(4.0*rnd()) )
+            wrm(n) = (1+i/2) + 4*(1+mod(i,2))
+          endif
+        endif
+        if( dnew.eq.9 .and. ib_damage.eq.2 )then
+          if( rnd().lt.ib_frag_p10 ) dnew = 10
+        endif
+        dir = 0.0
+        if( um.ne.0.0 .or. vmn.ne.0.0 ) dir = modulo( 57.29578*atan2(-um,-vmn) , 360.0 )
+        wstr = '----'
+        if( iand(wrm(n),1).ne.0 ) wstr(1:1) = 'W'
+        if( iand(wrm(n),2).ne.0 ) wstr(2:2) = 'E'
+        if( iand(wrm(n),4).ne.0 ) wstr(3:3) = 'S'
+        if( iand(wrm(n),8).ne.0 ) wstr(4:4) = 'N'
+        if( geo(dnew).ge.3 ) wstr = 'WESN'
+        if( geo(dnew).eq.1 ) wstr = '----'
+        write(122,'(f12.3,i8,2i4,3f9.2,2x,a)') mtime,n,dold,dnew,vm,vpk(n),dir,wstr
+        dod(n) = dnew
+        nchg = nchg+1
+      ENDDO  bldg
+      if( nchg.gt.0 ) flush(122)
+    ENDIF
+
+#ifdef MPI
+    call MPI_BCAST(nchg,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+    if( nchg.gt.0 )then
+      call MPI_BCAST(dod,nb,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(wrm,nb,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+    endif
+#endif
+    if( nchg.gt.0 ) call ib7_parts
+
+    end subroutine ib7_damage
+
+!-----------------------------------------------------------------------
+!  restart file of the damage state (processor 0)
+
+    subroutine ib7_rst_write(nrst)
+    use input, only : myid
+    implicit none
+    integer, intent(in) :: nrst
+    character(len=64) :: fname
+    integer :: ios
+
+    if( ib_damage.le.0 .or. nb.le.0 .or. myid.ne.0 ) return
+    fname = 'cm1rst_XXXXXX_ib7.dat'
+    write(fname(8:13),'(i6.6)') nrst
+    open(unit=123,file=trim(fname),form='unformatted',access='stream',status='replace',iostat=ios)
+    if( ios.ne.0 )then
+      print *,'  8102: error opening ',trim(fname)
+      call stopcm1
+    endif
+    write(123) 20261206,nb,nsamp,nbuf
+    write(123) dod(1:nb),wrm(1:nb),vpk(1:nb),qrn(1:nb),rngs,hptr,htot
+    write(123) hdt,hbuf
+    close(unit=123)
+    print *,'  wrote ',trim(fname)
+
+    end subroutine ib7_rst_write
+
+    subroutine ib7_rst_read(nrst)
+    use input, only : myid
+#ifdef MPI
+    use mpi
+#endif
+    implicit none
+    integer, intent(in) :: nrst
+    character(len=64) :: fname
+    integer :: ios,iv,n1,n2,n3,ierr
+    logical :: fresh
+
+    fresh = .false.
+    if( myid.eq.0 )then
+      fname = 'cm1rst_XXXXXX_ib7.dat'
+      write(fname(8:13),'(i6.6)') nrst
+      open(unit=123,file=trim(fname),form='unformatted',access='stream',status='old',iostat=ios)
+      if( ios.ne.0 )then
+        ! a restart of a run without damage:  start the damage now
+        print *
+        print *,'  note:  no ',trim(fname),':  buildings start intact, with no wind history '
+        print *
+        fresh = .true.
+      endif
+    endif
+#ifdef MPI
+    call MPI_BCAST(fresh,1,MPI_LOGICAL,0,MPI_COMM_WORLD,ierr)
+#endif
+    if( fresh ) return
+    if( myid.eq.0 )then
+      read(123) iv,n1,n2,n3
+      if( iv.ne.20261206 .or. n1.ne.nb .or. n2.ne.nsamp .or. n3.ne.nbuf )then
+        print *,'  8104: ',trim(fname),' does not match:  ',iv,n1,n2,n3,' vs ',nb,nsamp,nbuf
+        call stopcm1
+      endif
+      read(123) dod(1:nb),wrm(1:nb),vpk(1:nb),qrn(1:nb),rngs,hptr,htot
+      read(123) hdt,hbuf
+      close(unit=123)
+      print *,'  read ',trim(fname)
+    endif
+#ifdef MPI
+    call MPI_BCAST(dod,nb,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+    call MPI_BCAST(wrm,nb,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+#endif
+
+    end subroutine ib7_rst_read
 
   end module ib7_module

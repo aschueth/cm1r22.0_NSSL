@@ -2678,19 +2678,63 @@
   fixes that remove it also change the flow around a stationary building
   (see docs/ib7/README.md).
 
+  Buildings can be added on a restart of a run without them (e.g. a
+  tornado spun up without buildings):  the restart files hold nothing of
+  them, but they appear at once at the first step (the flow starts
+  impulsively around them;  use ib_dmg_tstart to keep these winds from
+  deciding the damage), CM1 starts a new series of output files (bndy is
+  added), and doimpl is set to 0 (as always with do_ib).
+
   Requires psolver = 1, 2, 6 or 7 (as for do_ib;  2 or 7 with
   ib_smooth = 2), no terrain, axisymm = 0;
   buildings must not overlap.  Periodic boundaries wrap the buildings.
   Not included:  heat and moisture fluxes of the ground under a building
   (unchanged), and buildings' own surface fluxes.
 
+  Damage (ib_damage = 1 or 2):  buildings are destroyed as the wind
+  rises, in the damage states of Wienhoff (2021, M.S. thesis, Univ. of
+  Illinois, sec. 4.4, Table 4.2, Fig. 4.13) for one- and two-family
+  residences (EF-scale DI 2):
+      DOD 0-5   intact
+      DOD 6     roof removed;  the four exterior walls stand and the air
+                enters the building
+      DOD 7-8   two adjacent exterior walls removed (ib_dod7_walls)
+      DOD 9-10  everything removed (slab)
+  The walls are ib_wall_thick thick;  the roof is a stepped gable above
+  the eave height he (buildings file;  one step per grid level, each as
+  wide as the gable at its middle height), or, without he, a flat roof
+  one grid level thick.  The wind of a building is the largest ground-
+  relative horizontal wind at its roof height (ib_dmg_z) on a ring half a
+  grid length outside its walls, following the building, instantaneous
+  or averaged over ib_dmg_tavg (3-s gust).  ib_damage = 1:  DOD 6, 7 and 9
+  when the largest wind so far reaches the thresholds of Wienhoff's Table
+  4.2 (ib_dmg_bound) or ib_dmg_vthr.  ib_damage = 2:  fragility curves
+  (Lombardo et al. 2023, J. Appl. Meteor. Climatol. 62, 781):  P(DOD >=
+  d | V) is lognormal with median ib_frag_med(d) and dispersion
+  ib_frag_beta(d) (default:  Roueche, Lombardo and Prevatt 2015, Joplin
+  2011, Table 1);  each building draws one uniform random number q at
+  the start and has the largest d with P(DOD >= d | Vmax) >= q, Vmax its
+  largest wind so far:  this is the DOD drawn from the relative
+  probabilities of Lombardo et al., and it only grows as Vmax grows;
+  DOD 9 becomes DOD 10 with probability ib_frag_p10.  Changes are listed
+  in ib7_damage.txt (time, building, DOD before and after, wind, largest
+  wind, wind direction, removed walls);  the state is restarted from
+  cm1rst_XXXXXX_ib7.dat (with the restart files;  a restart of a run
+  without damage has none, and the buildings start intact, with no wind
+  history);  results do not depend on the processor count, and restarts
+  give the same result as a run without restarts, also for moving
+  buildings (tests/test_ib7_damage.py).  Debris is not included.
+
   The buildings file:  one line per building, whitespace separated,
   '#' lines and blank lines skipped:
-      id  xc  yc  zbase  hx  hy  hz
+      id  xc  yc  zbase  hx  hy  hz  [he  [ridge]]
   centre of the footprint (xc,yc) in model coordinates at the start
   (domainlocx = domainlocy = 0;  CM1 centres the domain on x = y = 0),
-  base height zbase (>= 0), half widths hx, hy, and height hz (m).  Two
-  more columns (ub vb, from the r21 code) are allowed only as 0 0.
+  base height zbase (>= 0), half widths hx, hy, and height hz (m);
+  optional:  eave height he above zbase (a gable roof from he to hz;
+  0 or left out:  flat roof), and the ridge direction (1 along x, 2 along
+  y, 0 or left out:  along the longer side).  (Files of the r21 code with
+  ub vb = 0 0 in these columns read as flat roofs.)
 
   ib_buildings_file  -  the buildings file          (default 'buildings.dat')
   ib_smooth      -  2 = cut cells (above);  1 = smooth mask (volume
@@ -2702,6 +2746,35 @@
                     0 = 10 m inside the smaller recycling ring when
                     recycle_circ = 1, else everywhere      (default 0)
   ib_ramp_width  -  width (m) of that fade                 (default 100)
+  ib_damage      -  0 = no damage;  1 = thresholds;  2 = fragility
+                    curves (above)                         (default 0)
+  ib_dmg_wind    -  1 = instantaneous wind;  2 = averaged over
+                    ib_dmg_tavg                            (default 2)
+  ib_dmg_tavg    -  averaging time (s)                     (default 3)
+  ib_dmg_bound   -  thresholds of Wienhoff (2021) Table 4.2 for DOD 6,
+                    7, 9 (mph):  1 = LB (104, 113, 142), 2 = EXP (122,
+                    132, 170), 3 = UB (142, 153, 198)       (default 2)
+  ib_dmg_vthr    -  own thresholds for DOD 6, 7, 9 (m/s);  > 0 replaces
+                    ib_dmg_bound                           (default 0,0,0)
+  ib_frag_med    -  fragility medians (m/s) of DOD >= 1..9;  0 =
+                    Roueche et al. (2015):  33.6, 39.1, 43.6, 50.1,
+                    54.9, 54.9, 67.0, 74.8, 85.2           (default 0)
+  ib_frag_beta   -  fragility dispersions (ln) of DOD >= 1..9;  0 =
+                    Roueche et al. (2015):  0.18, 0.23, 0.23, 0.22,
+                    0.21, 0.21, 0.23, 0.24, 0.26           (default 0)
+  ib_frag_p10    -  probability of DOD 10 given DOD 9      (default 0.04)
+  ib_dmg_seed    -  random seed (ib_damage = 2, ib_dod7_walls = 3)
+                                                           (default 1)
+  ib_dod7_walls  -  walls removed at DOD 7:  1 = the windward pair (the
+                    walls facing the building's mean wind), 2 = the
+                    leeward pair, 3 = a random adjacent pair (default 1)
+  ib_wall_thick  -  wall thickness (m);  0 = dx            (default 0)
+  ib_dmg_z       -  height (m AGL) of the wind;  0 = the top of each
+                    building (zbase + hz)                  (default 0)
+  ib_dmg_tstart  -  no damage before this model time (s), e.g. to let
+                    the flow settle after a restart;  the wind history
+                    (ib_dmg_tavg) is kept before it, and the largest
+                    wind counts from it on                 (default 0)
 
 -------------------------------------------------------------------------
 
