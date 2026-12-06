@@ -118,6 +118,7 @@
         ! end_solve1
 
       use input
+      use ib7_module, only : ib7_drag
       use constants, only : pi,g,cv,cvv,cp,cpv,cpl,cpi,rd,rv,rddcv,cpdcv,p00,rp00,         &
                             eps,karman,th0r
       use bc_module, only : radbcew,radbcns
@@ -1415,6 +1416,11 @@
       enddo
 
     ENDIF
+
+!--------------------------------------------------------------------
+!  buildings (ib_init = 7):  wall drag, relative to the buildings
+
+      IF( do_ib .and. ib_init.eq.7 ) call ib7_drag(ua,va,wa,uten1,vten1,wten1)
 
 !--------------------------------------------------------------------
 !  U-equation

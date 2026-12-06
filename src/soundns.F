@@ -20,7 +20,7 @@
                          ppi,pp3d,ppten,thv,ppterm,dttmp,nrk,rtime,mtime, &
                          bndy,kbdy)
 
-      use input, only : ib,ie,jb,je,kb,ke,itb,ite,jtb,jte,ktb,kte,imp,jmp,kmp,rmp,  &
+      use input, only : ib_init,ib,ie,jb,je,kb,ke,itb,ite,jtb,jte,ktb,kte,imp,jmp,kmp,rmp,  &
                         ni,nj,nk,nx,ny,myid,ibw,ibe,ibs,ibn,wbc,ebc,sbc,nbc,        &
                         axisymm,convinit,irbc,wnudge,convtime,t2_wnudge,            &
                         rdx,rdy,rdz,kdiv,zdeep,lamx,lamy,xcent,ycent,aconv,         &
@@ -29,6 +29,7 @@
       use misclibs, only : convinitu,convinitv,get_wnudge,getdiv
       use bc_module, only : radbcew,radbcns,ssopenbcw,ssopenbce,ssopenbcs,ssopenbcn
       use ib_module, only : ibib,ieib,jbib,jeib,kbib,keib,zero_out_uv,zero_out_w
+      use ib7_module, only : ib7_force_uv,ib7_force_w,ib7_ptarget,ib7_press
 
       implicit none
 
@@ -253,7 +254,12 @@
       ENDIF
 
         IF( do_ib )THEN
-          call zero_out_uv(bndy,kbdy,u3d,v3d)
+          if( ib_init.eq.7 )then
+            call ib7_ptarget(ppi)
+            call ib7_force_uv(u3d,v3d,1.0,ua,va)
+          else
+            call zero_out_uv(bndy,kbdy,u3d,v3d)
+          endif
         ENDIF
 
 !----------------------------------------------
@@ -315,7 +321,11 @@
       ENDIF
 
       IF( do_ib )THEN
-          call zero_out_w(bndy,kbdy,w3d)
+          if( ib_init.eq.7 )then
+            call ib7_force_w(w3d,1.0,wa)
+          else
+            call zero_out_w(bndy,kbdy,w3d)
+          endif
       ENDIF
 
         if(timestats.ge.1) time_sound=time_sound+mytime()
@@ -335,6 +345,8 @@
         enddo
         enddo
         enddo
+        ! buildings (ib_init = 7):  pressure inside them
+        IF( do_ib .and. ib_init.eq.7 ) call ib7_press(pp3d)
 
         if(timestats.ge.1) time_sound=time_sound+mytime()
  

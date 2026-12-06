@@ -60,7 +60,7 @@ fi
 ls -l "$bdir/run/cm1.exe"
 # check:  no CM1 object file may call libmvec (an incremental build keeps old
 # objects:  after changing OPTS, delete build_<mode>/src/*.o first)
-bad=$(for o in "$bdir"/src/*.o; do nm "$o" 2>/dev/null | grep -q _ZGV && basename "$o"; done)
+bad=$(for o in "$bdir"/src/*.o; do nm "$o" 2>/dev/null | grep -q _ZGV && basename "$o"; done; true)
 if [ -n "$bad" ]; then
   echo "WARNING: these objects call libmvec (_ZGV*), so results depend on the processor count:" $bad
 elif nm -D "$bdir/run/cm1.exe" 2>/dev/null | grep -q _ZGV; then

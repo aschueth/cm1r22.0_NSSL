@@ -143,6 +143,7 @@
       use misclibs, only : calccflquick,getdiv,getdivx,pdefq,check_for_stop
       use module_mp_nssl_2mom, only : zscale, nssl_2mom_driver
       use ib_module, only : ibib,ieib,jbib,jeib,kbib,keib,kmaxib,zero_out_w
+      use ib7_module, only : ib7_tke,ib7_mixflux
 #ifdef MPI
       use mpi
       use comm_module, only : comm_1s_start,comm_1s_end,  &
@@ -606,6 +607,8 @@
       ENDDO
 
     ENDIF
+    ! buildings, cut cells (ib_init = 7, ib_smooth = 2):  mixture fluxes
+    IF( do_ib .and. ib_init.eq.7 ) call ib7_mixflux(rru,rrv,rrw,rho0)
     if(timestats.ge.1) time_advs=time_advs+mytime()
 
         IF(terrain_flag)THEN
@@ -1927,7 +1930,11 @@
         if(timestats.ge.1) time_integ=time_integ+mytime()
 
         IF( do_ib )THEN
-          call zero_out_w(bndy,kbdy,tke3d)
+          if( ib_init.eq.7 )then
+            call ib7_tke(tke3d)
+          else
+            call zero_out_w(bndy,kbdy,tke3d)
+          endif
         ENDIF
 
           call bcw(tke3d,1)

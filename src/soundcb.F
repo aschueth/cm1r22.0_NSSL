@@ -23,7 +23,7 @@
                         bndy,kbdy,                                        &
                         pw1,pw2,pe1,pe2,ps1,ps2,pn1,pn2,reqs_p)
 
-      use input, only : ib,ie,jb,je,kb,ke,itb,ite,jtb,jte,ktb,kte,imp,jmp,kmp,rmp,   &
+      use input, only : ib_init,ib,ie,jb,je,kb,ke,itb,ite,jtb,jte,ktb,kte,imp,jmp,kmp,rmp,   &
                         ibph,ieph,jbph,jeph,kbph,keph,                               &
                         ni,nj,nk,nx,ny,myid,ibw,ibe,ibs,ibn,wbc,ebc,sbc,nbc,nsound,  &
                         axisymm,convinit,irbc,roflux,wnudge,convtime,t2_wnudge,      &
@@ -35,6 +35,7 @@
                             restrict_openbc_sn,restrict_openbc_we,      &
                             ssopenbcw,ssopenbce,ssopenbcs,ssopenbcn
       use ib_module, only : ibib,ieib,jbib,jeib,kbib,keib,zero_out_uv,zero_out_w
+      use ib7_module, only : ib7_force_uv,ib7_force_w,ib7_ptarget,ib7_press
 #ifdef MPI
       use comm_module, only : comm_1p_start,comm_1p_end1,comm_1p_end2,  &
                               comm_1s_start,comm_1s_end
@@ -390,7 +391,12 @@
       ENDIF
 
         IF( do_ib )THEN
-          call zero_out_uv(bndy,kbdy,u3d,v3d)
+          if( ib_init.eq.7 )then
+            call ib7_ptarget(ppd)
+            call ib7_force_uv(u3d,v3d,dts/dt,ua,va)
+          else
+            call zero_out_uv(bndy,kbdy,u3d,v3d)
+          endif
         ENDIF
 
       if(timestats.ge.1) time_sound=time_sound+mytime()
@@ -458,7 +464,11 @@
 
 
       IF( do_ib )THEN
-          call zero_out_w(bndy,kbdy,w3d)
+          if( ib_init.eq.7 )then
+            call ib7_force_w(w3d,dts/dt,wa)
+          else
+            call zero_out_w(bndy,kbdy,w3d)
+          endif
       ENDIF
 
 !-----------------------------------------------------------------------
@@ -491,6 +501,8 @@
         enddo
         enddo
       ENDDO
+      ! buildings (ib_init = 7):  pressure inside them
+      IF( do_ib .and. ib_init.eq.7 ) call ib7_press(phi2,ppd)
       if(timestats.ge.1) time_sound=time_sound+mytime()
 
         IF( n.lt.nloop )THEN
