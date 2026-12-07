@@ -1,0 +1,316 @@
+# CM1 r22.0 — extended fork
+
+This is [CM1](https://www2.mmm.ucar.edu/people/bryan/cm1/) release 22.0
+(George Bryan, NCAR), with additions for tornado, storm-following,
+nested/real-data, and building-interaction research. Everything new is
+**off by default**. With the new options off, results are the same as stock
+cm1r22.0, with three exceptions:
+
+- the `build.sh` compiler fix, described under [Building](#building);
+- the removal of `umovesfc`/`vmovesfc` and `do_adapt_move`, described under
+  [LQG storm-centering](#lqg-storm-centering-automove);
+- binary restart files written before the LQG change can't be read. The stock
+documentation (`README`, `README.namelist`, `README.*`) still applies. New
+namelist options are documented in `README.namelist`, and the larger
+features have their own READMEs.
+
+| Feature | Switch | Docs | Tests | Commit |
+|---|---|---|---|---|
+| [netCDF restart files](#netcdf-restart-files) | `restart_format = 2` | `README.restart_netcdf` | `tests/test_scenarios.py` | 302f620 |
+| [RTE+RRTMGP radiation, slant-path shortwave](#rterrtmgp-radiation) | `radopt = 3`, `slant_sw = 1` | `README.namelist` (param11) | `tests/test_scenarios.py` | 42a96a2 |
+| [One-way nesting](#one-way-nesting) | `&nest_params` | `README.nest` | `tests/test_nest.py` | d7a7bef |
+| [HRRR / WRF initial and boundary conditions](#hrrr--wrf-initial-and-boundary-conditions) | `&ext_params` | `README.extdata` | `tests/test_ext.py` | fcd5080 |
+| [LQG storm-centering (automove)](#lqg-storm-centering-automove) | `automove = 1–4` | `README.namelist` (param2) | `tests/test_lqg.py` | 4b3110f |
+| [Zarr output with ZFP compression](#zarr-output-with-zfp-compression) | `output_format = 3` | `README.namelist` (param9) | — | 963e1ab |
+| [Moving nests and moving real-data domains](#moving-nests-and-moving-real-data-domains) | `imove = 1` with a nest or `ext_read` | `README.nest`, `README.extdata` | `tests/test_movnest.py`, `tests/test_sfcmove.py` | a716b5e |
+| [Tornado-chamber options](#tornado-chamber-fiedler-chamber-options) | `&torsim_params` | `README.namelist` | `tests/test_tornado.py` | d23d7ea |
+| [Thin-boundary-layer model (TLM)](#thin-boundary-layer-model-tlm) | `&tlm_params`, `dotlm` | `README.namelist` | `tests/test_tlm.py` | d23d7ea |
+| [Reproducible builds](#building) | `build.sh` | below | `tests/test_tlm.py` | bc7e2f9 |
+| [Buildings that move with the ground](#buildings-that-move-with-the-ground) | `ib_init = 7`, `&building_params` | `README.namelist`, `docs/ib7/README.md` | `tests/test_ib7.py` | c3aa7d0 |
+| [Building damage](#building-damage) | `ib_damage = 1, 2` | `README.namelist` | `tests/test_ib7_damage.py` | 643c20f |
+| [Parcel vorticity budget and pressure decomposition](#parcel-vorticity-budget-and-pressure-decomposition) | `prcl_vortbud`, `prcl_pdcomp` | `README.namelist` (param13) | `tests/test_parcel_vb.py` | b3b6d1e |
+
+**Reproducibility.** Every feature was tested to give bit-for-bit identical
+results across processor counts and across restarts (binary and netCDF
+restart files), and with the feature off it matches the previous code.
+
+---
+
+## Building
+
+```bash
+./build.sh serial        # -> build_serial/run/cm1.exe
+./build.sh mpi           # -> build_mpi/run/cm1.exe
+```
+
+`build.sh` builds out of tree with gfortran and netCDF from a conda
+environment called `cm1build`; the source tree is not modified. Incremental
+rebuilds are fast. Optional libraries are used when the environment has them:
+
+| Library | Enables | Turn off |
+|---|---|---|
+| RTE+RRTMGP 1.9.3 (built with the same gfortran) | `radopt = 3` | `RRTMGP_ROOT=none` (default `~/opt/rrtmgp-gnu/cpu`) |
+| ecCodes | HRRR GRIB2 input (`ext_type = 'hrrr'`) | `EXTGRIB=none` |
+| FFTW | `automove = 1` (supercell centering) | `FFTW=none` |
+| zfp | Zarr output (`output_format = 3`) | `ZFP=none` |
+
+**Processor-count independence.** gfortran normally pre-includes glibc's
+vector-math header. Vectorized loops then call libmvec, whose results differ
+in the last bit from scalar libm, and *which* points use which depends on the
+subdomain width. Stock r22 therefore gave different answers on 2 and 4
+processors. `build.sh` compiles with `-nostdinc` (and restores the
+intrinsic-module path), so results no longer depend on the processor count.
+Loops are still vectorized. The build warns if any object still calls
+libmvec. After changing compiler options, delete `build_*/src/*.o` before
+rebuilding.
+
+**Large files.** The Thompson lookup tables `run/freezeH2O.dat` and
+`run/qr_acr_qgV2.dat` exceed GitHub's file-size limit and are not in the
+repository. Copy them from a stock cm1r22.0 download, or let the first
+Thompson run (`ptype = 8`) create them.
+
+## Tests
+
+```bash
+cd tests
+python test_ib7_damage.py all       # or a list of test names, e.g.:  rst np
+```
+
+`tests/rt.py` is the small harness used by every test. It builds a run
+directory under `tests/runs/<name>`, edits `namelist.input`, runs CM1
+(optionally with `mpirun`), and compares netCDF output variable by variable.
+The tests need Python with numpy and netCDF4. Some compare against an
+earlier build, given through the `BASE` environment variable (see each test's
+docstring). Each test script's docstring lists its tests and what "passing"
+means.
+
+---
+
+## netCDF restart files
+
+`restart_format = 2` (`&param16`, with `restart_filetype = 2`) writes one
+netCDF file per restart time (`cm1rst_XXXXXX.nc`), with every field a named
+variable. It supports everything binary restarts do: changing settings, the
+number of processors, or the grid on restart. Restarting from netCDF and
+from binary files gives identical results. See `README.restart_netcdf`.
+
+## RTE+RRTMGP radiation
+
+- **`radopt = 3`** (`&param11`): RTE+RRTMGP 1.9.3 (`src/rad_rrtmgp.F`),
+  coupled like RRTMG, with the same inputs and outputs. The coefficient
+  files are in `run/rrtmgp-*.nc`.
+- **`slant_sw = 1`** (`radopt = 3` only): the shortwave is computed along
+  the tilted column that points at the sun, and the heating is put back
+  where it was computed. The sun's position is updated every `dtrad`. It
+  works with MPI and on horizontally stretched grids. Requires
+  `axisymm = 0`.
+
+## One-way nesting
+
+A parent run writes `cm1nest.nc` over a chosen region (`nest_write = 1`,
+every `nest_wfrq` s). It holds the winds, θ′, π′, every moisture variable,
+TKE, and the terms carried between time steps. A nest run reads it
+(`nest_read = 1`):
+
+- initial conditions come from the parent at `nest_t0`;
+- the normal wind on the boundary faces is set every acoustic step;
+- all lateral ghost points come from the parent (trilinear in space,
+  linear in time);
+- a relaxation zone `nest_nrelax` cells wide is added.
+
+With `nest_sbc = 2` (the default), scalars are not set where the flow
+leaves the nest, so the nest's own cold pool and precipitation leave
+freely. Nudging toward the parent aloft is optional (`nest_znudge`). The
+parent and nest base states may differ. See `README.nest`.
+
+## HRRR / WRF initial and boundary conditions
+
+`&ext_params`: `ext_read = 1`, `ext_type = 'hrrr'` or `'wrf'`,
+`ext_files = ...`.
+
+- **Reading:** processor 0 reads HRRR native-level GRIB2 (needs ecCodes) or
+  WRF `wrfout` files and interpolates them to the CM1 grid (Lambert
+  conformal projection; terrain flattened below `ext_zflat`).
+- **Running:** it writes `cm1ext.nc` in the `cm1nest.nc` format, and the run
+  becomes a one-way nest of the external model.
+- **Base state:** the domain mean of the first time (`isnd = 7`).
+- **Hydrometeors:** matched by name.
+- **Surface:** land and soil fields are taken from the external model.
+  `ext_mavail = 2` (the default) sets the moisture availability so that
+  CM1's surface layer reproduces the model's Bowen ratio.
+
+`tools/hrrr_download.py` fetches only the GRIB2 fields needed from the
+NOAA AWS archive. See `README.extdata`.
+
+## LQG storm-centering (automove)
+
+With `imove = 1`, `automove` (`&param2`) moves the domain with the storm
+using a Kalman filter plus an LQR controller (`src/autotrans.F`), with
+steady-state closed-form gains:
+
+| `automove` | Follows |
+|---|---|
+| 1 | Supercell: updraft-helicity centroid (needs FFTW) |
+| 2 | QLCS: cold-pool edge |
+| 3 | Tornado: maximum azimuthal-mean wind near the pressure minimum |
+| 4 | Hurricane (untested) |
+
+Tuning is per mode, with `lqg_sigv2(4)` and `lqg_delta(4)`. The state is
+kept in restart files, and per-step diagnostics go to `cm1out_lqg.csv`.
+`umovesfc`/`vmovesfc` and r22's `do_adapt_move` were removed.
+
+## Zarr output with ZFP compression
+
+`output_format = 3` (`&param9`) writes the 2-D and 3-D output as one Zarr
+(v2) store per run (`cm1out.zarr`, and `cm1out_i.zarr` for interpolated
+output).
+
+- **Writing:** each MPI rank compresses its own subdomain with ZFP and
+  writes it as a chunk, so nothing is gathered to one processor.
+- **Reading:** names and coordinates match `cm1out.nc`, so
+  `xarray.open_zarr` reads it like the netCDF output.
+- **Compression:** set per variable through `&zfp_accuracy`; there are
+  defaults for every r22 output variable, and lossless is an option.
+- **Requirements:** `nx/nodex` and `ny/nodey` must divide evenly.
+
+## Moving nests and moving real-data domains
+
+A nest can move (`imove = 1` with its own `umove`/`vmove`, or `automove`)
+over a stationary WRF/HRRR grid or a moving CM1 parent; the `ext_read` data
+window is extended along the motion. With `sfcmodel >= 1`, surface fields
+stay fixed to the ground (`sfc_shift`): they shift by whole cells once the
+domain has moved a full cell, and uncovered cells are filled from the
+parent's or the external model's surface. Requires unstretched horizontal
+grids.
+
+## Tornado-chamber ("Fiedler chamber") options
+
+Ported from the r21 tornado trees, with every hard-coded setting now a
+namelist option in `&torsim_params` (`src/tornado.F`):
+
+- elliptical updraft forcing (`tor_sim`, `force`, `zctor`, `bhradtor`,
+  `bvradtor`);
+- random boundary θ perturbations (`rndm_bndry_prt`);
+- a roughness step (`znt_het`);
+- a land-use box (`initsfc = 5`);
+- a building file for `ib_init = 6`;
+- circular eddy recycling and random ring perturbations (`recycle_circ`,
+  `randcirc`; `src/tor_recycle.F`), rewritten to fix decomposition,
+  level-mismatch and restart problems.
+
+The random numbers depend only on the global grid index and the time, so
+they're the same for any processor count and after a restart.
+
+## Thin-boundary-layer model (TLM)
+
+`&tlm_params`, `dotlm = .true.`: a thin boundary-layer model (Cabot 2000;
+`src/tlm.F`) on `nktlm` fine levels below the first model level. Its
+surface stress replaces CM1's.
+
+Compared with the r21 version, this one adds the missing
+pressure-gradient forcing and fixes the time sub-stepping, Coriolis and
+large-scale pressure gradient, and restarts. `tlm_output = 1` writes its
+fields.
+
+## Buildings that move with the ground
+
+`&param20`: `do_ib = .true.`, `ib_init = 7`; `&building_params`
+(`src/ib7.F`).
+
+**Buildings.** Rectangular buildings come from a text file
+(`ib_buildings_file`), one line per building:
+
+```
+# id  xc  yc  zbase  hx  hy  hz  [he  [ridge]]
+  1  120.0  0.0  0.0  7.5  7.5  5.0  3.0  0
+```
+
+That is the centre, base height, half-widths and height (m), plus an
+optional eave height `he` (a gable roof from `he` to `hz`) and ridge
+direction. With `imove = 1` the buildings move with the ground at
+(−`umove`, −`vmove`). Their position follows from the domain location, so
+restarts need nothing extra.
+
+**Cut cells** (`ib_smooth = 2`, the default; needs `psolver = 2` or `7`).
+The flux through a partly covered cell face is a mix of the air velocity
+and the building velocity, weighted by the covered fraction. This applies
+in the pressure equation and in the advection of scalars and momentum. The
+covered fractions are recomputed every acoustic step, so a moving wall
+sweeps the air out of a cell smoothly. Wall drag (`side_cd`, `top_cd`) acts
+on the velocity relative to the building. Subgrid TKE is removed inside
+buildings, and TLM columns under buildings follow the ground.
+
+**Accuracy.** A 50 × 50 × 30 m building moving at 10 m/s was compared with
+the same building at rest in a 10 m/s wind, on a 5 m grid. The steady front
+pressure agrees to about 2 Pa (4%), and the mean force to about 3%.
+
+**Known limitation.** Each time a moving wall enters a new grid cell (at
+frequency U/dx), a pressure pulse of about 8 Pa starts at the front face,
+with zero mean. `docs/ib7/README.md` records the diagnosis, all the fixes
+tried, and why none was adopted.
+
+## Building damage
+
+`&building_params`: `ib_damage = 1` (wind thresholds) or `2` (fragility
+curves). Buildings are destroyed progressively, using the damage states of
+Wienhoff (2021) for one- and two-family homes:
+
+| DOD | Geometry |
+|---|---|
+| 0–5 | Intact |
+| 6 | Roof removed; the four walls stand and air enters the building |
+| 7–8 | Two adjacent walls removed (`ib_dod7_walls`: 1 windward pair, 2 leeward pair, 3 random pair) |
+| 9–10 | Everything removed (slab) |
+
+**Wind used.** The largest wind relative to the ground, at roof height, on
+a ring just outside the walls; the ring moves with the building. Choose
+instantaneous or averaged over `ib_dmg_tavg` (a 3-s gust) with
+`ib_dmg_wind`.
+
+**Thresholds** (`ib_damage = 1`). Wienhoff's Table 4.2 lower-bound,
+expected or upper-bound values (`ib_dmg_bound`), or your own
+(`ib_dmg_vthr`).
+
+**Fragility curves** (`ib_damage = 2`). Lognormal curves, as in Lombardo
+et al. (2023), with the Roueche et al. (2015) parameters by default
+(`ib_frag_med`, `ib_frag_beta`):
+
+- each building draws one random number at the start;
+- its damage level is the highest level whose curve, at the strongest wind
+  so far, exceeds that number;
+- DOD 9 becomes 10 with probability `ib_frag_p10`.
+
+**Start time.** `ib_dmg_tstart` blocks damage before a model time, for
+example to let the flow settle after a restart. Buildings can even be added
+on a restart of a run that had none; they start intact.
+
+**Output and restarts.** Every change is listed in `ib7_damage.txt`. The
+damage state is restarted from `cm1rst_XXXXXX_ib7.dat`.
+
+## Parcel vorticity budget and pressure decomposition
+
+`&param13` (with `iprcl = 1`):
+
+- **`prcl_vortbud = 1`.** Along each parcel (after J. Dahl's cm1r19
+  diagnostics):
+  - the vorticity (`xi`, `eta`, `zeta`) and the nine velocity gradients;
+  - for each component: tilting, stretching, and the curl of the momentum
+    budget split by process: subgrid turbulence, numerical diffusion of the
+    advection scheme, explicit diffusion, baroclinic (pressure gradient plus
+    buoyancy), and Coriolis.
+
+  The momentum budgets are computed at parcel times without being written
+  to the 3-D files.
+- **`prcl_pdcomp = 1`.** The buoyant, linear-dynamic, nonlinear-dynamic and
+  Coriolis parts of π′ (`pipb`, `pipdl`, `pipdn`, `pipc`), and their
+  vertical accelerations. They're computed at parcel times, which costs a
+  few extra elliptic pressure solves.
+
+**Notes.**
+
+- The budget and pressure terms are 0 at the first parcel time of a run
+  and at a restart time.
+- `prcl_vortbud` can't be used with terrain.
+- On a 2 km supercell, the time-integrated budgets close with correlations
+  of 0.64–0.93, and the main terms have regression coefficients near 1.
+  Expect closer agreement on finer grids.
