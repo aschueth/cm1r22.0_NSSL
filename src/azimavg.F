@@ -3383,7 +3383,7 @@
       !c-c-c-c-c-c-c-c-c-c
 
 
-      IF( pdcomp )THEN
+      IF( output_pdcomp.eq.1 )THEN
 
         nvar = nvar+1
         varname(nvar) = 'pipb'
@@ -3471,7 +3471,7 @@
 
       !c-c-c-c-c-c-c-c-c-c
 
-      IF( pdcomp )THEN
+      IF( output_pdcomp.eq.1 )THEN
 
         nvar = nvar+1
         varname(nvar) = 'pgradb'
@@ -3576,7 +3576,7 @@
 
       !c-c-c-c-c-c-c-c-c-c
 
-      IF( pdcomp .and. wd_buoy.ge.1 )THEN
+      IF( output_pdcomp.eq.1 .and. wd_buoy.ge.1 )THEN
 
         nvar = nvar+1
         varname(nvar) = 'btot'

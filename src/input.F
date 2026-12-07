@@ -81,6 +81,7 @@
               prx,pry,prz,pru,prv,prw,prth,prt,prprs,prtime,                  &
               prpt1,prpt2,prqv,prq1,prq2,prnc1,prnc2,prkm,prkh,prtke,         &
               prdbz,prb,prvpg,przv,prrho,prqsl,prqsi,prznt,prust,przs,prsig,  &
+              prvb,prpd,                                                      &
               nql1,nql2,nqs1,nqs2,nnc1,nnc2,nvl1,nvl2,nzl1,nzl2,              &
               nbudget,budrain,cm1setup,testcase,                              &
               adapt_dt,ramp_down,irst,rstnum,iconly,                          &
@@ -123,7 +124,7 @@
               output_tau,output_temperature,output_rh,                        &
               prcl_th,prcl_t,prcl_prs,prcl_ptra,prcl_q,prcl_nc,               &
               prcl_km,prcl_kh,prcl_tke,prcl_dbz,prcl_b,prcl_vpg,prcl_vort,    &
-              prcl_rho,prcl_qsat,prcl_sfc,                                    &
+              prcl_rho,prcl_qsat,prcl_sfc,prcl_vortbud,prcl_pdcomp,           &
               n_out,s_out,u_out,v_out,w_out,x_out,y_out,z_out,sout2d,sout3d,  &
               stat_w,stat_wlevs,stat_u,stat_v,stat_rmw,                       &
               stat_pipert,stat_prspert,stat_thpert,stat_q,                    &
@@ -371,7 +372,7 @@
       namelist /param13/                                                      &
               prcl_th,prcl_t,prcl_prs,prcl_ptra,prcl_q,prcl_nc,               &
               prcl_km,prcl_kh,prcl_tke,prcl_dbz,prcl_b,prcl_vpg,prcl_vort,    &
-              prcl_rho,prcl_qsat,prcl_sfc
+              prcl_rho,prcl_qsat,prcl_sfc,prcl_vortbud,prcl_pdcomp
       namelist /param14/                                                      &
               dodomaindiag,diagfrq
       namelist /param15/                                                      &

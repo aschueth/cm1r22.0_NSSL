@@ -6637,7 +6637,7 @@
 
   !.............................................
 
-      IF( pdcomp )THEN
+      IF( output_pdcomp.eq.1 )THEN
 
         n_out = n_out + 1
         name_output(n_out) = 'pipb'
@@ -6659,7 +6659,7 @@
 
   !.............................................
 
-      IF( pdcomp )THEN
+      IF( output_pdcomp.eq.1 )THEN
         n_out = n_out + 1
         name_output(n_out) = 'pipdl'
         desc_output(n_out) = 'diagnosed pi-prime: linear dynamic component'
@@ -6680,7 +6680,7 @@
 
   !.............................................
 
-      IF( pdcomp )THEN
+      IF( output_pdcomp.eq.1 )THEN
         n_out = n_out + 1
         name_output(n_out) = 'pipdn'
         desc_output(n_out) = 'diagnosed pi-prime: nonlinear dynamic component'
@@ -6702,7 +6702,7 @@
   !.............................................
 
 
-      IF( pdcomp )THEN
+      IF( output_pdcomp.eq.1 )THEN
         if( icor.eq.1 )then
         n_out = n_out + 1
         name_output(n_out) = 'pipc'
@@ -6726,7 +6726,7 @@
   !.............................................
 
 
-      IF( pdcomp )THEN
+      IF( output_pdcomp.eq.1 )THEN
         if( npturb.ge.1 )then
         n_out = n_out + 1
         name_output(n_out) = 'pipturb'
@@ -8974,7 +8974,7 @@
 
   !.............................................
 
-      IF( pdcomp )THEN
+      IF( output_pdcomp.eq.1 )THEN
 
         n_out = n_out + 1
         name_output(n_out) = 'pgradb'
@@ -9008,7 +9008,7 @@
   !.............................................
 
 
-      IF( pdcomp )THEN
+      IF( output_pdcomp.eq.1 )THEN
         n_out = n_out + 1
         name_output(n_out) = 'pgraddl'
         desc_output(n_out) = 'vert pres grad: linear dynamic component'
@@ -9031,7 +9031,7 @@
 
   !.............................................
 
-      IF( pdcomp )THEN
+      IF( output_pdcomp.eq.1 )THEN
         n_out = n_out + 1
         name_output(n_out) = 'pgraddn'
         desc_output(n_out) = 'vert pres grad: nonlinear dynamic component'
@@ -9054,7 +9054,7 @@
 
   !.............................................
 
-      IF( pdcomp )THEN
+      IF( output_pdcomp.eq.1 )THEN
         if( icor.eq.1 )then
         n_out = n_out + 1
         name_output(n_out) = 'pgradc'

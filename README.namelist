@@ -2040,6 +2040,36 @@
 
  prcl_sfc   -  surface variables  (roughness length and friction velocity)
 
+ prcl_vortbud - vorticity budget along the parcels (after J. Dahl's
+              parcel vorticity diagnostics in cm1r19):  the vorticity
+              (xi, eta, zeta), the nine velocity gradients (dudx ...
+              dwdz), and for each component the tendencies (1/s2):
+              _tilt, _stretch (from the gradients and vorticity at the
+              parcel), _sgs (subgrid turbulence, incl. PBL), _idiff
+              (implicit diffusion of the odd-order advection scheme),
+              _ediff (explicit diffusion), _baro (curl of the pressure
+              gradient + buoyancy), _cor (Coriolis).  The last four are
+              the curl of the momentum-budget terms of the time step
+              that ends at the parcel time (the budgets are computed at
+              each parcel time;  they are not written to the 3-D files
+              unless output_u/v/wbudget = 1).  Derivatives are compact
+              differences at the C-grid positions of each quantity,
+              interpolated trilinearly;  vertical derivatives at the
+              surface (top) are those of the first level above (below).
+              The terms at the first parcel time of a run (and at a
+              restart time) are 0.  Not with terrain.
+
+ prcl_pdcomp - pressure decomposition along the parcels (pdcomp.F):  the
+              buoyant, linear and nonlinear dynamic, and (icor = 1)
+              Coriolis parts of pi' (pipb, pipdl, pipdn, pipc), and
+              their vertical accelerations -cp*thv0*d(pi)/dz (wpgf_b,
+              wpgf_dl, wpgf_dn, wpgf_c;  at the surface, that of the
+              first level above).  Computed at each parcel time (a few
+              extra elliptic solves;  the restrictions of output_pdcomp
+              apply);  written to the 3-D files only with
+              output_pdcomp = 1.  0 at the first parcel time of a run
+              (and at a restart time).
+
 
 -------------------------------------------------------------------------
   nssl2mom_params section - parameters/options for NSSL microphysics scheme
