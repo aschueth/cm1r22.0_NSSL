@@ -291,6 +291,8 @@
 710   continue
       rewind(20)
 
+      prcl_vortbud = 0
+      prcl_pdcomp = 0
       if( iprcl.eq.1 )then
         read(20,nml=param13,end=713)
 713     continue
@@ -668,6 +670,8 @@
       call MPI_BCAST(prcl_rho    ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(prcl_qsat   ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(prcl_sfc    ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(prcl_vortbud,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(prcl_pdcomp ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
 
       call MPI_BCAST(radopt   ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(dtrad  ,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
@@ -868,6 +872,8 @@
       pdcomp = .false.
       output_pdcomp = max(0,min(1,output_pdcomp))
       if( output_pdcomp.eq.1 ) pdcomp = .true.
+      ! pressure decomposition at the parcels (computed at parcel times)
+      if( iprcl.eq.1 .and. prcl_pdcomp.eq.1 ) pdcomp = .true.
 
       ! cm1r19: hard-wire pdscheme
       pdscheme = 1
@@ -6421,7 +6427,7 @@
       ud_adv     = 0
       ud_turb    = 0
 
-      IF( output_ubudget.ge.1 .or. pdcomp )THEN
+      IF( output_ubudget.ge.1 .or. pdcomp .or. (iprcl.eq.1 .and. prcl_vortbud.eq.1) )THEN
         ! 170721: to more easily calculate rtke budget, save budget terms
 
         ibdv = ib
@@ -6432,7 +6438,7 @@
         kedv = ke
 
       ubud1:  &
-      IF( output_ubudget.ge.1 )THEN
+      IF( output_ubudget.ge.1 .or. (iprcl.eq.1 .and. prcl_vortbud.eq.1) )THEN
 
         nudiag = nudiag+1
         ud_hadv = nudiag
@@ -6549,7 +6555,7 @@
       vd_adv     = 0
       vd_turb    = 0
 
-      IF( output_vbudget.ge.1 .or. pdcomp )THEN
+      IF( output_vbudget.ge.1 .or. pdcomp .or. (iprcl.eq.1 .and. prcl_vortbud.eq.1) )THEN
         ! 170721: to more easily calculate rtke budget, save budget terms
 
         ibdv = ib
@@ -6560,7 +6566,7 @@
         kedv = ke
 
       vbud1:  &
-      IF( output_vbudget.ge.1 )THEN
+      IF( output_vbudget.ge.1 .or. (iprcl.eq.1 .and. prcl_vortbud.eq.1) )THEN
 
         nvdiag = nvdiag+1
         vd_hadv = nvdiag
@@ -6673,7 +6679,7 @@
       wd_adv     = 0
       wd_turb    = 0
 
-      IF( output_wbudget.ge.1 .or. pdcomp )THEN
+      IF( output_wbudget.ge.1 .or. pdcomp .or. (iprcl.eq.1 .and. prcl_vortbud.eq.1) )THEN
         ! 170721: to more easily calculate rtke budget, save budget terms
 
         ibdv = ib
@@ -6684,7 +6690,7 @@
         kedv = ke
 
       wbud1:  &
-      IF( output_wbudget.ge.1 )THEN
+      IF( output_wbudget.ge.1 .or. (iprcl.eq.1 .and. prcl_vortbud.eq.1) )THEN
 
         nwdiag = nwdiag+1
         wd_hadv = nwdiag
@@ -7216,6 +7222,12 @@
       prcl_rho      = max(0,min(1,prcl_rho))
       prcl_qsat     = max(0,min(1,prcl_qsat))
       prcl_sfc      = max(0,min(1,prcl_sfc))
+      prcl_vortbud  = max(0,min(1,prcl_vortbud))
+      prcl_pdcomp   = max(0,min(1,prcl_pdcomp))
+      if( terrain_flag .and. prcl_vortbud.eq.1 )then
+        if(myid.eq.0) print *,'  prcl_vortbud = 1 needs terrain_flag = .false. (for now) '
+        call stopcm1
+      endif
 
 
       if( iptra.eq.0 )then
@@ -7263,6 +7275,8 @@
       if(dowr) write(outfile,*) 'prcl_rho     = ',prcl_rho
       if(dowr) write(outfile,*) 'prcl_qsat    = ',prcl_qsat
       if(dowr) write(outfile,*) 'prcl_sfc     = ',prcl_sfc
+      if(dowr) write(outfile,*) 'prcl_vortbud = ',prcl_vortbud
+      if(dowr) write(outfile,*) 'prcl_pdcomp  = ',prcl_pdcomp
       if(dowr) write(outfile,*)
 
 !------------------------------------------------------------------
@@ -7338,6 +7352,8 @@
       prb = 0
       prvpg = 0
       przv = 0
+      prvb = 0
+      prpd = 0
       prrho = 0
       prqsl = 0
       prqsi = 0
@@ -7454,6 +7470,22 @@
           prznt = npvals
           npvals = npvals+1
           prust = npvals
+        endif
+        if( prcl_vortbud.eq.1 )then
+          ! vorticity (3), velocity gradients (9), and per component:
+          ! tilting, stretching, sgs, implicit diff, explicit diff,
+          ! baroclinic, Coriolis (3 x 7)
+          prvb = npvals+1
+          npvals = npvals+33
+        endif
+        if( prcl_pdcomp.eq.1 )then
+          ! pi' parts (b, dl, dn [, c]) and their vertical accelerations
+          prpd = npvals+1
+          if( icor.eq.1 )then
+            npvals = npvals+8
+          else
+            npvals = npvals+6
+          endif
         endif
         if( terrain_flag )then
           npvals = npvals+1

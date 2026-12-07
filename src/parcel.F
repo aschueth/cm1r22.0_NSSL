@@ -664,7 +664,7 @@
                                dum7,dum8,buoy,vpg  ,                   &
                                u3d,v3d,w3d,pp3d,th   ,t     ,th3d,q3d, &
                                kmh,kmv,khh,khv,tke3d,pt3d,pdata,       &
-                               tdiag,qdiag,                            &
+                               tdiag,qdiag,udiag,vdiag,wdiag,pdiag,    &
                                pw1,pw2,pe1,pe2,ps1,ps2,pn1,pn2,        &
                                nw1,nw2,ne1,ne2,sw1,sw2,se1,se2,reqs_p, &
                                tkw1,tkw2,tke1,tke2,tks1,tks2,tkn1,tkn2)
@@ -714,6 +714,10 @@
       real, intent(inout), dimension(nparcels,npvals) :: pdata
       real, intent(inout) , dimension(ibdt:iedt,jbdt:jedt,kbdt:kedt,ntdiag) :: tdiag
       real, intent(inout) , dimension(ibdq:iedq,jbdq:jedq,kbdq:kedq,nqdiag) :: qdiag
+      real, intent(in) , dimension(ibdv:iedv,jbdv:jedv,kbdv:kedv,nudiag) :: udiag
+      real, intent(in) , dimension(ibdv:iedv,jbdv:jedv,kbdv:kedv,nvdiag) :: vdiag
+      real, intent(in) , dimension(ibdv:iedv,jbdv:jedv,kbdv:kedv,nwdiag) :: wdiag
+      real, intent(in) , dimension(ibdp:iedp,jbdp:jedp,kbdp:kedp,npdiag) :: pdiag
       real, intent(inout), dimension(jmp,kmp) :: pw1,pw2,pe1,pe2
       real, intent(inout), dimension(imp,kmp) :: ps1,ps2,pn1,pn2
       real, intent(inout), dimension(kmt) :: nw1,nw2,ne1,ne2,sw1,sw2,se1,se2
@@ -726,6 +730,12 @@
       real :: uval,vval,wval,rx,ry,rz,w1,w2,w3,w4,w5,w6,w7,w8,wsum
       real :: rxu,ryv,rzw,rxs,rys,rzs
       real :: x3d,y3d,z3d,z0,rznt,var
+      ! vorticity budget, pressure decomposition:  indices and weights of
+      ! each parcel (xf, yf, xh, yh, zh, zf) saved in the loop below
+      integer, allocatable, dimension(:,:) :: isav
+      real, allocatable, dimension(:,:) :: rsav
+      logical, allocatable, dimension(:) :: lsav
+      real, allocatable, dimension(:,:,:) :: fs,gs,hs,ft,gt,ht,qs
 #ifdef MPI
       integer :: ierr
 #endif
@@ -1077,6 +1087,11 @@
 
     ENDIF
 
+    IF( prvb.ge.1 .or. prpd.ge.1 )THEN
+      allocate( isav(6,nparcels) , rsav(6,nparcels) , lsav(nparcels) )
+      isav = 0 ; rsav = 0.0 ; lsav = .false.
+    ENDIF
+
 !----------------------------------------------------------------------
 !cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 !----------------------------------------------------------------------
@@ -1392,6 +1407,15 @@
         ry = rys
         rz = rzs
 
+        if( allocated(lsav) )then
+          ! (xf, yf, xh, yh, zh, zf)
+          lsav(np) = .true.
+          isav(1,np) = iflag ; isav(2,np) = jflag ; isav(3,np) = i
+          isav(4,np) = j     ; isav(5,np) = k     ; isav(6,np) = kflag
+          rsav(1,np) = rxu   ; rsav(2,np) = ryv   ; rsav(3,np) = rxs
+          rsav(4,np) = rys   ; rsav(5,np) = rzs   ; rsav(6,np) = rzw
+        endif
+
         w1=(1.0-rx)*(1.0-ry)*(1.0-rz)
         w2=rx*(1.0-ry)*(1.0-rz)
         w3=(1.0-rx)*ry*(1.0-rz)
@@ -1608,6 +1632,11 @@
 
     ENDDO  nploop2
 
+    IF( prvb.ge.1 .or. prpd.ge.1 )THEN
+      call parcel_extra
+      deallocate( isav , rsav , lsav )
+    ENDIF
+
 !----------------------------------------------------------------------
 !  communicate data
 #ifdef MPI
@@ -1620,6 +1649,351 @@
   enddo
 #endif
 !----------------------------------------------------------------------
+
+      contains
+
+!-----------------------------------------------------------------------
+!  interpolate f to the parcels this processor has;  f on the grid
+!  (sx,sy,sz):  0 = scalar position (xh, yh, zh), 1 = staggered (xf, yf,
+!  zf);  kz = nk (sz = 0) or nk+1 (sz = 1);  halos must be filled
+
+      subroutine pint(f,kz,sx,sy,sz,col)
+      implicit none
+      integer, intent(in) :: kz,sx,sy,sz,col
+      real, intent(in), dimension(ib:ie,jb:je,kb:kz+ngz) :: f
+      integer :: n,ii,jj,kk
+      real :: ax,ay,az,v1,v2,v3,v4,v5,v6,v7,v8
+
+      do n=1,nparcels
+        if( .not. lsav(n) ) cycle
+        if( sx.eq.1 )then
+          ii = isav(1,n) ; ax = rsav(1,n)
+        else
+          ii = isav(3,n) ; ax = rsav(3,n)
+        endif
+        if( sy.eq.1 )then
+          jj = isav(2,n) ; ay = rsav(2,n)
+        else
+          jj = isav(4,n) ; ay = rsav(4,n)
+        endif
+        if( sz.eq.1 )then
+          kk = isav(6,n) ; az = rsav(6,n)
+        else
+          kk = isav(5,n) ; az = rsav(5,n)
+        endif
+        v1=(1.0-ax)*(1.0-ay)*(1.0-az)
+        v2=ax*(1.0-ay)*(1.0-az)
+        v3=(1.0-ax)*ay*(1.0-az)
+        v4=(1.0-ax)*(1.0-ay)*az
+        v5=ax*(1.0-ay)*az
+        v6=(1.0-ax)*ay*az
+        v7=ax*ay*(1.0-az)
+        v8=ax*ay*az
+        call tri_interp(ni,nj,kz,ii,jj,kk,v1,v2,v3,v4,v5,v6,v7,v8,f,pdata(n,col))
+      enddo
+
+      end subroutine pint
+
+!-----------------------------------------------------------------------
+!  vorticity budget (prcl_vortbud) and pressure decomposition
+!  (prcl_pdcomp) at the parcels (no terrain).
+!
+!  Vorticity budget (after Dahl's parcel vorticity diagnostics in
+!  cm1r19):  the vorticity (xi, eta, zeta), the velocity gradients, and,
+!  for each component, tilting and stretching (from the gradients and
+!  vorticity at the parcel) and the curl of the momentum-budget terms of
+!  the last time step:  subgrid turbulence (incl. PBL), implicit
+!  (advection-scheme) diffusion, explicit diffusion, pressure gradient
+!  and buoyancy (baroclinic), Coriolis.  Derivatives are compact
+!  differences at their natural C-grid positions (vorticity:  edges),
+!  interpolated trilinearly;  vertical derivatives at the surface (and
+!  top) are those of the first level above (below) it.
+!
+!  Pressure decomposition (pdcomp.F, of this time step):  the buoyant,
+!  linear and nonlinear dynamic (and Coriolis) parts of pi', and their
+!  vertical accelerations -cp*thv0*d(pi)/dz (at the surface:  that of
+!  the first level above).
+
+      subroutine parcel_extra
+      implicit none
+      integer :: i,j,k,n,m,c0,nc
+      integer, dimension(4) :: pcomp
+
+      allocate( fs(ib:ie,jb:je,kb:ke) , gs(ib:ie,jb:je,kb:ke) , hs(ib:ie,jb:je,kb:ke) )
+      allocate( ft(ib:ie,jb:je,kb:ke+1) , gt(ib:ie,jb:je,kb:ke+1) , ht(ib:ie,jb:je,kb:ke+1) )
+      allocate( qs(ib:ie,jb:je,kb:ke) )
+      fs = 0.0 ; gs = 0.0 ; hs = 0.0 ; ft = 0.0 ; gt = 0.0 ; ht = 0.0 ; qs = 0.0
+
+    vb:  IF( prvb.ge.1 )THEN
+      c0 = prvb
+
+      ! ----- velocity gradients on scalar points:  dudx, dvdy, dwdz
+      do k=1,nk
+      do j=1,nj
+      do i=1,ni
+        fs(i,j,k) = (u3d(i+1,j,k)-u3d(i,j,k))*rdx*uh(i)
+        gs(i,j,k) = (v3d(i,j+1,k)-v3d(i,j,k))*rdy*vh(j)
+        hs(i,j,k) = (w3d(i,j,k+1)-w3d(i,j,k))*rdz*mh(1,1,k)
+      enddo
+      enddo
+      enddo
+      call xs(fs) ; call pint(fs,nk,0,0,0,c0+3)
+      call xs(gs) ; call pint(gs,nk,0,0,0,c0+7)
+      call xs(hs) ; call pint(hs,nk,0,0,0,c0+11)
+
+      ! ----- zeta edges (xf,yf,zh):  dvdx, dudy, zeta
+      do k=1,nk
+      do j=1,nj
+      do i=1,ni
+        fs(i,j,k) = (v3d(i,j,k)-v3d(i-1,j,k))*rdx*uf(i)
+        gs(i,j,k) = (u3d(i,j,k)-u3d(i,j-1,k))*rdy*vf(j)
+        hs(i,j,k) = fs(i,j,k)-gs(i,j,k)
+      enddo
+      enddo
+      enddo
+      call xs(fs) ; call pint(fs,nk,1,1,0,c0+6)
+      call xs(gs) ; call pint(gs,nk,1,1,0,c0+4)
+      call xs(hs) ; call pint(hs,nk,1,1,0,c0+2)
+
+      ! ----- eta edges (xf,yh,zf):  dudz, dwdx, eta
+      do k=2,nk
+      do j=1,nj
+      do i=1,ni
+        ft(i,j,k) = (u3d(i,j,k)-u3d(i,j,k-1))*rdz*mf(1,1,k)
+      enddo
+      enddo
+      enddo
+      call ends(ft)
+      do k=1,nk+1
+      do j=1,nj
+      do i=1,ni
+        gt(i,j,k) = (w3d(i,j,k)-w3d(i-1,j,k))*rdx*uf(i)
+        ht(i,j,k) = ft(i,j,k)-gt(i,j,k)
+      enddo
+      enddo
+      enddo
+      call xt(ft) ; call pint(ft,nk+1,1,0,1,c0+5)
+      call xt(gt) ; call pint(gt,nk+1,1,0,1,c0+9)
+      call xt(ht) ; call pint(ht,nk+1,1,0,1,c0+1)
+
+      ! ----- xi edges (xh,yf,zf):  dvdz, dwdy, xi
+      do k=2,nk
+      do j=1,nj
+      do i=1,ni
+        ft(i,j,k) = (v3d(i,j,k)-v3d(i,j,k-1))*rdz*mf(1,1,k)
+      enddo
+      enddo
+      enddo
+      call ends(ft)
+      do k=1,nk+1
+      do j=1,nj
+      do i=1,ni
+        gt(i,j,k) = (w3d(i,j,k)-w3d(i,j-1,k))*rdy*vf(j)
+        ht(i,j,k) = gt(i,j,k)-ft(i,j,k)
+      enddo
+      enddo
+      enddo
+      call xt(ft) ; call pint(ft,nk+1,0,1,1,c0+8)
+      call xt(gt) ; call pint(gt,nk+1,0,1,1,c0+10)
+      call xt(ht) ; call pint(ht,nk+1,0,1,1,c0+0)
+
+      ! ----- curl of the momentum-budget terms, by process:
+      !       1 subgrid turbulence, 2 implicit diffusion, 3 explicit
+      !       diffusion, 4 pressure gradient + buoyancy, 5 Coriolis
+      do m=1,5
+        ! u (fs), v (gs) budgets on scalar-shaped arrays (index = own face),
+        ! w (ft)
+        fs = 0.0 ; gs = 0.0 ; ft = 0.0
+        select case( m )
+        case( 1 )
+          call addu(ud_hturb,vd_hturb,wd_hturb)
+          call addu(ud_vturb,vd_vturb,wd_vturb)
+          call addu(ud_pbl,vd_pbl,0)
+        case( 2 )
+          call addu(ud_hidiff,vd_hidiff,wd_hidiff)
+          call addu(ud_vidiff,vd_vidiff,wd_vidiff)
+        case( 3 )
+          call addu(ud_hediff,vd_hediff,wd_hediff)
+          call addu(ud_vediff,vd_vediff,wd_vediff)
+        case( 4 )
+          call addu(ud_pgrad,vd_pgrad,wd_pgrad)
+          call addu(0,0,wd_buoy)
+        case( 5 )
+          call addu(ud_cor,vd_cor,0)
+        end select
+        call xs(fs) ; call xs(gs) ; call xt(ft)
+        ! zeta tendency (xf,yf,zh):  d(Fv)/dx - d(Fu)/dy
+        do k=1,nk
+        do j=1,nj
+        do i=1,ni
+          hs(i,j,k) = (gs(i,j,k)-gs(i-1,j,k))*rdx*uf(i) - (fs(i,j,k)-fs(i,j-1,k))*rdy*vf(j)
+        enddo
+        enddo
+        enddo
+        call xs(hs) ; call pint(hs,nk,1,1,0,c0+12+14+1+m)
+        ! xi tendency (xh,yf,zf):  d(Fw)/dy - d(Fv)/dz
+        do k=2,nk
+        do j=1,nj
+        do i=1,ni
+          gt(i,j,k) = (gs(i,j,k)-gs(i,j,k-1))*rdz*mf(1,1,k)
+        enddo
+        enddo
+        enddo
+        call ends(gt)
+        do k=1,nk+1
+        do j=1,nj
+        do i=1,ni
+          ht(i,j,k) = (ft(i,j,k)-ft(i,j-1,k))*rdy*vf(j) - gt(i,j,k)
+        enddo
+        enddo
+        enddo
+        call xt(ht) ; call pint(ht,nk+1,0,1,1,c0+12+1+m)
+        ! eta tendency (xf,yh,zf):  d(Fu)/dz - d(Fw)/dx
+        do k=2,nk
+        do j=1,nj
+        do i=1,ni
+          gt(i,j,k) = (fs(i,j,k)-fs(i,j,k-1))*rdz*mf(1,1,k)
+        enddo
+        enddo
+        enddo
+        call ends(gt)
+        do k=1,nk+1
+        do j=1,nj
+        do i=1,ni
+          ht(i,j,k) = gt(i,j,k) - (ft(i,j,k)-ft(i-1,j,k))*rdx*uf(i)
+        enddo
+        enddo
+        enddo
+        call xt(ht) ; call pint(ht,nk+1,1,0,1,c0+12+7+1+m)
+      enddo
+
+      ! ----- tilting and stretching at the parcels
+      do n=1,nparcels
+        if( .not. lsav(n) ) cycle
+        ! x:  stretching xi*du/dx, tilting eta*du/dy + zeta*du/dz
+        pdata(n,c0+12)    = pdata(n,c0+1)*pdata(n,c0+4) + pdata(n,c0+2)*pdata(n,c0+5)
+        pdata(n,c0+13)    = pdata(n,c0+0)*pdata(n,c0+3)
+        ! y:  stretching eta*dv/dy, tilting xi*dv/dx + zeta*dv/dz
+        pdata(n,c0+12+7)  = pdata(n,c0+0)*pdata(n,c0+6) + pdata(n,c0+2)*pdata(n,c0+8)
+        pdata(n,c0+13+7)  = pdata(n,c0+1)*pdata(n,c0+7)
+        ! z:  stretching zeta*dw/dz, tilting xi*dw/dx + eta*dw/dy
+        pdata(n,c0+12+14) = pdata(n,c0+0)*pdata(n,c0+9) + pdata(n,c0+1)*pdata(n,c0+10)
+        pdata(n,c0+13+14) = pdata(n,c0+2)*pdata(n,c0+11)
+      enddo
+    ENDIF  vb
+
+    pd:  IF( prpd.ge.1 )THEN
+      nc = 3
+      pcomp(1) = npbuoy ; pcomp(2) = npdl ; pcomp(3) = npdnl
+      if( npcor.ge.1 )then
+        nc = 4
+        pcomp(4) = npcor
+      endif
+      do m=1,nc
+        do k=1,nk
+        do j=1,nj
+        do i=1,ni
+          fs(i,j,k) = pdiag(i,j,k,pcomp(m))
+        enddo
+        enddo
+        enddo
+        do k=2,nk
+        do j=1,nj
+        do i=1,ni
+          ft(i,j,k) = -cp*(c2(1,1,k)*thv0(i,j,k)+c1(1,1,k)*thv0(i,j,k-1))  &
+                         *(fs(i,j,k)-fs(i,j,k-1))*rdz*mf(1,1,k)
+        enddo
+        enddo
+        enddo
+        call ends(ft)
+        call xs(fs) ; call pint(fs,nk,0,0,0,prpd+m-1)
+        call xt(ft) ; call pint(ft,nk+1,0,0,1,prpd+nc+m-1)
+      enddo
+    ENDIF  pd
+
+      deallocate( fs , gs , hs , ft , gt , ht , qs )
+
+      end subroutine parcel_extra
+
+      ! add momentum-budget terms (indices iu, iv, iw;  0:  none) to fs, gs, ft
+      subroutine addu(iu,iv,iw)
+      implicit none
+      integer, intent(in) :: iu,iv,iw
+      integer :: i,j,k
+      if( iu.ge.1 )then
+        do k=1,nk
+        do j=1,nj
+        do i=1,ni
+          fs(i,j,k) = fs(i,j,k)+udiag(i,j,k,iu)
+        enddo
+        enddo
+        enddo
+      endif
+      if( iv.ge.1 )then
+        do k=1,nk
+        do j=1,nj
+        do i=1,ni
+          gs(i,j,k) = gs(i,j,k)+vdiag(i,j,k,iv)
+        enddo
+        enddo
+        enddo
+      endif
+      if( iw.ge.1 )then
+        do k=2,nk
+        do j=1,nj
+        do i=1,ni
+          ft(i,j,k) = ft(i,j,k)+wdiag(i,j,k,iw)
+        enddo
+        enddo
+        enddo
+      endif
+      end subroutine addu
+
+      ! halos (and corners) of a scalar-shaped / w-shaped array
+      subroutine xs(f)
+      implicit none
+      real, intent(inout), dimension(ib:ie,jb:je,kb:ke) :: f
+      call prepcorners(f,nw1(1),nw2(1),ne1(1),ne2(1),sw1(1),sw2(1),se1(1),se2(1), &
+                         pw1,pw2,pe1,pe2,ps1,ps2,pn1,pn2,reqs_p,1)
+      end subroutine xs
+
+      subroutine xt(f)
+      implicit none
+      real, intent(inout), dimension(ib:ie,jb:je,kb:ke+1) :: f
+      integer :: i,j
+      call prepcornert(f,nw1,nw2,ne1,ne2,sw1,sw2,se1,se2,  &
+                         tkw1,tkw2,tke1,tke2,tks1,tks2,tkn1,tkn2,reqs_p,1)
+      ! the lateral boundary conditions of w arrays (bcw) leave levels 1
+      ! and nk+1 alone:  their halos through a scalar array
+      qs = 0.0
+      do j=1,nj
+      do i=1,ni
+        qs(i,j,1) = f(i,j,1)
+        qs(i,j,2) = f(i,j,nk+1)
+      enddo
+      enddo
+      call xs(qs)
+      do j=jb,je
+      do i=ib,ie
+        f(i,j,1) = qs(i,j,1)
+        f(i,j,nk+1) = qs(i,j,2)
+      enddo
+      enddo
+      end subroutine xt
+
+      ! vertical derivatives on w levels 2..nk:  the surface (top) gets
+      ! that of the level above (below)
+      subroutine ends(f)
+      implicit none
+      real, intent(inout), dimension(ib:ie,jb:je,kb:ke+1) :: f
+      integer :: i,j
+      do j=1,nj
+      do i=1,ni
+        f(i,j,1) = f(i,j,2)
+        f(i,j,nk+1) = f(i,j,nk)
+      enddo
+      enddo
+      end subroutine ends
 
       end subroutine parcel_interp
 
@@ -1919,6 +2293,7 @@
       integer :: n,n2
       character(len=8) :: text1
       character(len=30) :: text2
+      character(len=4), dimension(3) :: cvb = (/ 'xi  ','eta ','zeta' /)
 
       prcl_out = 0
 
@@ -2131,6 +2506,41 @@
         unit_prcl(prcl_out) = 'm/s'
       endif
 
+      if( prvb.ge.1 )then
+        call addv('xi'   ,'x-vorticity (dw/dy - dv/dz)','1/s')
+        call addv('eta'  ,'y-vorticity (du/dz - dw/dx)','1/s')
+        call addv('zeta' ,'z-vorticity (dv/dx - du/dy)','1/s')
+        call addv('dudx' ,'du/dx','1/s')
+        call addv('dudy' ,'du/dy','1/s')
+        call addv('dudz' ,'du/dz','1/s')
+        call addv('dvdx' ,'dv/dx','1/s')
+        call addv('dvdy' ,'dv/dy','1/s')
+        call addv('dvdz' ,'dv/dz','1/s')
+        call addv('dwdx' ,'dw/dx','1/s')
+        call addv('dwdy' ,'dw/dy','1/s')
+        call addv('dwdz' ,'dw/dz','1/s')
+        do n=1,3
+          call addv(trim(cvb(n))//'_tilt'   ,trim(cvb(n))//' tend.: tilting','1/s2')
+          call addv(trim(cvb(n))//'_stretch',trim(cvb(n))//' tend.: stretching','1/s2')
+          call addv(trim(cvb(n))//'_sgs'    ,trim(cvb(n))//' tend.: subgrid turbulence','1/s2')
+          call addv(trim(cvb(n))//'_idiff'  ,trim(cvb(n))//' tend.: implicit diffusion','1/s2')
+          call addv(trim(cvb(n))//'_ediff'  ,trim(cvb(n))//' tend.: explicit diffusion','1/s2')
+          call addv(trim(cvb(n))//'_baro'   ,trim(cvb(n))//' tend.: baroclinic (pgf+buoy)','1/s2')
+          call addv(trim(cvb(n))//'_cor'    ,trim(cvb(n))//' tend.: Coriolis','1/s2')
+        enddo
+      endif
+
+      if( prpd.ge.1 )then
+        call addv('pipb' ,'pi perturbation: buoyant','nondimensional')
+        call addv('pipdl','pi perturbation: linear dynamic','nondimensional')
+        call addv('pipdn','pi perturbation: nonlinear dynamic','nondimensional')
+        if( icor.eq.1 ) call addv('pipc','pi perturbation: Coriolis','nondimensional')
+        call addv('wpgf_b' ,'vert. accel. of pipb (-cp thv0 dpi/dz)','m/s2')
+        call addv('wpgf_dl','vert. accel. of pipdl (-cp thv0 dpi/dz)','m/s2')
+        call addv('wpgf_dn','vert. accel. of pipdn (-cp thv0 dpi/dz)','m/s2')
+        if( icor.eq.1 ) call addv('wpgf_c','vert. accel. of pipc (-cp thv0 dpi/dz)','m/s2')
+      endif
+
       if( przs.ge.1 )then
         prcl_out = prcl_out+1
         name_prcl(prcl_out) = 'zs'
@@ -2146,6 +2556,17 @@
       endif
 
 !-----------------------------------------------------------------------
+
+      contains
+
+        subroutine addv(nm,ds,un)
+        implicit none
+        character(len=*), intent(in) :: nm,ds,un
+        prcl_out = prcl_out+1
+        name_prcl(prcl_out) = nm
+        desc_prcl(prcl_out) = ds
+        unit_prcl(prcl_out) = un
+        end subroutine addv
 
       end subroutine setup_parcel_vars
 

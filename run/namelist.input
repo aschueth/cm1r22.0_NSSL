@@ -367,6 +367,8 @@
  prcl_rho      = 1,
  prcl_qsat     = 1,
  prcl_sfc      = 1,
+ prcl_vortbud  = 0,
+ prcl_pdcomp   = 0,
  /
 
  &param14
