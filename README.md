@@ -35,7 +35,7 @@ features have their own READMEs.
 | [Building damage](#building-damage) | `ib_damage = 1, 2` | `README.namelist` | `tests/test_ib7_damage.py` | c7f5a72 |
 | [Parcel vorticity budget and pressure decomposition](#parcel-vorticity-budget-and-pressure-decomposition) | `prcl_vortbud`, `prcl_pdcomp` | `README.namelist` (param13) | `tests/test_parcel_vb.py` | 80a5dd3 |
 | [Fast spectral bin microphysics (FSBM-2)](#fast-spectral-bin-microphysics-fsbm-2) | `ptype = 60`, `&sbm_params` | `README.namelist` (sbm_params) | `tests/test_fsbm.py` | 6014f14 |
-| [Super-droplet microphysics (SCALE-SDM)](#super-droplet-microphysics-scale-sdm) | `ptype = 70`, `&sdm_params` | `README.namelist` (sdm_params) | `tests/test_sdm.py` | COMMIT |
+| [Super-droplet microphysics (SCALE-SDM)](#super-droplet-microphysics-scale-sdm) | `ptype = 70`, `&sdm_params` | `README.namelist` (sdm_params) | `tests/test_sdm.py` | b3ea543 |
 
 **Reproducibility.** Every feature was tested to give bit-for-bit identical
 results across processor counts and across restarts (binary and netCDF
