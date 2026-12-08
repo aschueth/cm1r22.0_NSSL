@@ -87,6 +87,7 @@
       use autotrans_module, only : X_kal,P_kal,X_lqg,autotrans_step
       use tlm_module, only : dotlm,nktlm,utlm,vtlm,tlm_loaded
       use fsbm_cm1, only : fsbm_tho,fsbm_qvo
+      use sdm_cm1, only : sdm_rstnum
       use goddard_module, only : consat,consat2
       use lfoice_module, only : lfoice_init
       use bc_module, only : bc2d
@@ -3487,6 +3488,12 @@
         endif
       endif
     ENDIF
+
+!---------------------------------------------------------------
+!  super-droplet method (ptype = 70):  the super-droplets are read from
+!  cm1rst_sdm_XXXXXX.dat when the scheme starts (mp_sdm.F)
+
+    IF( imoist.eq.1 .and. ptype.eq.70 ) sdm_rstnum = rstnum
 
 !---------------------------------------------------------------
 !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc

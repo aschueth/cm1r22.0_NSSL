@@ -1239,6 +1239,23 @@
 
       ENDIF
 
+!--------------------------------------------------------------------
+!  iinit = 15:  low-level heating (Khain et al. 2004;  init3d.F)
+
+      IF( iinit.eq.15 .and. mtime.lt.heat_time )THEN
+        !$omp parallel do default(shared)  &
+        !$omp private(i,j,k,tem)
+        do k=1,nk
+        do j=1,nj
+        do i=1,ni
+          tem = -4.0/(heat_wx**2)*(xh(i)-(heat_cx-0.5*heat_wx))*(xh(i)-(heat_cx+0.5*heat_wx))
+          tem = max(0.0,tem)
+          thten1(i,j,k) = thten1(i,j,k) + (heat_rate/3600.0)*tem*exp(-2.0*((zh(i,j,k)-zs(i,j))/1000.0-0.5))
+        enddo
+        enddo
+        enddo
+      ENDIF
+
 
 !--------------------------------------------------------------------
 !  subgrid turbulence tendencies:

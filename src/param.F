@@ -50,6 +50,7 @@
       use microphy_p3, only : p3_init
       use module_mp_jensen_ishmael, only : jensen_ishmael_init
       use fsbm_cm1, only : fsbm_params_read,fsbm_init,sbm_hail,sbm_aerosol,sbm_aero_bdy_nl,nsbm_q,sbm_ibin1
+      use sdm_cm1, only : sdm_params_read,sdm_cold,nsdm_q
       use module_mp_nssl_2mom, only: nssl_2mom_init, rho_qr, cnor, rho_qs,        &
                         cnos, rho_qh, rho_qhl, cnoh, ccn, irenuc, infall, alphah, alphahl, &
                         imurain, icdx, icdxhl, dfrz, hldnmn, iferwisventr,        &
@@ -1035,7 +1036,9 @@
         ENDIF
       ENDIF
       !-----
-      IF( irst.eq.1 .and. iinit.ne.0 )THEN
+      ! iinit = 12 (updraft nudging) and 15 (low-level heating) only set a
+      ! forcing that continues in time (no initial perturbation):  keep them
+      IF( irst.eq.1 .and. iinit.ne.0 .and. iinit.ne.12 .and. iinit.ne.15 )THEN
         if(myid.eq.0)then
         print *,'  -------------------------------- '
         print *
@@ -1080,14 +1083,14 @@
         eqtset = 1
       ENDIF
       !-----
-      IF( (ptype.eq.4.or.ptype.eq.7.or.ptype.eq.50.or.ptype.eq.51.or.ptype.eq.52.or.ptype.eq.53.or.ptype.eq.55.or.ptype.eq.60) .and. eqtset.eq.2 )THEN
+      IF( (ptype.eq.4.or.ptype.eq.7.or.ptype.eq.50.or.ptype.eq.51.or.ptype.eq.52.or.ptype.eq.53.or.ptype.eq.55.or.ptype.eq.60.or.ptype.eq.70) .and. eqtset.eq.2 )THEN
         if(myid.eq.0)then
         print *,'  -------------------------------- '
         print *
         print *,'  ptype      = ',ptype
         print *,'  eqtset     = ',eqtset
         print *
-        print *,'  ptype=4,7,50,51,52,53,55,60 requires eqtset=1 '
+        print *,'  ptype=4,7,50,51,52,53,55,60,70 requires eqtset=1 '
         print *
         print *,'  ... setting eqtset to 1 ... '
         print *
@@ -3167,6 +3170,7 @@
         if( ptype.eq.53 ) param_mp = 'Predicted Particle Property (P3)'
         if( ptype.eq.55 ) param_mp = 'Jensen_ISHMAEL'
         if( ptype.eq.60 ) param_mp = 'fast_SBM'
+        if( ptype.eq.70 ) param_mp = 'super-droplet method (SDM)'
       endif
       if( idoles )then
         ! LES subgrid:
@@ -5110,6 +5114,64 @@
           if(dowr) write(outfile,*)
           if(dowr) write(outfile,*) ' ----------------------------------------------- '
           if(dowr) write(outfile,*) '  ... using fast spectral bin microphysics (FSBM-2) ... '
+          if(dowr) write(outfile,*) '         numq   = ',numq
+          if(dowr) write(outfile,*) ' ----------------------------------------------- '
+          if(dowr) write(outfile,*)
+
+!-----------------------------------------------------------------------
+!  super-droplet method (SCALE-SDM, Shima et al. 2020;  mp_sdm.F):  the
+!  particles are carried by sdm_cm1;  qc..qg are diagnosed from them
+        ELSEIF(ptype.eq.70)THEN
+
+          call sdm_params_read
+          if(dowr) write(outfile,*)
+          if(dowr) write(outfile,*) '  super-droplet method (SDM), sdm_cold = ',sdm_cold
+          if(dowr) write(outfile,*)
+
+          iice = 1
+          idm  = 0
+
+          numq = nsdm_q
+          nqv  = 1
+          nql1 = 2
+          nql2 = 3
+          nqs1 = 4
+          nqs2 = 6
+          nnc1 = 0
+          nnc2 = 0
+
+          cloudvar = .false.
+          cloudvar(2) = .true.
+          cloudvar(4) = .true.
+          cloudvar(5) = .true.
+          cloudvar(6) = .true.
+
+          qname(1) = 'qv '
+          qname(2) = 'qc '
+          qname(3) = 'qr '
+          qname(4) = 'qi '
+          qname(5) = 'qs '
+          qname(6) = 'qg '
+          do n=1,numq
+            qunit(n) = 'kg/kg'
+            qmag(n)  = 1.0e-2
+          enddo
+
+          nbudget = 10
+          budname(1) = 'tcond '
+          budname(2) = 'tevac '
+          budname(3) = 'tauto '
+          budname(4) = 'taccr '
+          budname(5) = 'tevar '
+          budname(6) = 'train '
+          budname(7) = 'erain '
+          budname(8) = 'qsfc  '
+          budname(9) = 'esfc  '
+          budname(10) = 'erad  '
+          budrain = 6
+          if(dowr) write(outfile,*)
+          if(dowr) write(outfile,*) ' ----------------------------------------------- '
+          if(dowr) write(outfile,*) '  ... using the super-droplet method (SDM) ... '
           if(dowr) write(outfile,*) '         numq   = ',numq
           if(dowr) write(outfile,*) ' ----------------------------------------------- '
           if(dowr) write(outfile,*)

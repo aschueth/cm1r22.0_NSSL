@@ -60,6 +60,7 @@
       use autotrans_module, only : X_kal,P_kal,X_lqg,autotrans_step
       use tlm_module, only : dotlm,nktlm,utlm,vtlm
       use fsbm_cm1, only : fsbm_tho,fsbm_qvo
+      use sdm_cm1, only : sdm_restart_write
 #ifdef MPI
       use mpi
 #endif
@@ -2018,6 +2019,10 @@
     ENDIF
 
     if(doinfo) call writeinfo(in_file,orecs,orecu,orecv,orecw,'  fsbm:')
+
+    ! super-droplet method (ptype = 70, mp_sdm.F):  the super-droplets go
+    ! to their own file, cm1rst_sdm_XXXXXX.dat
+    IF( imoist.eq.1 .and. ptype.eq.70 ) call sdm_restart_write(nrst)
 
     !...................................................................
 
