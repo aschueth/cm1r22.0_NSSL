@@ -4,7 +4,7 @@
 
   public
 
-      integer, parameter :: maxq = 100   ! maximum possible number of
+      integer, parameter :: maxq = 160   ! maximum possible number of
                                          ! q variables
 
       integer, parameter :: maxvars = 10000   ! maximum possible number of

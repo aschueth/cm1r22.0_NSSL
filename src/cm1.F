@@ -3807,7 +3807,7 @@
                          p3a,p3o,effc,effi,effs,effr,effg,effis,    &
                          tdiag,qdiag,out2d,out3d,tmp2d,tmp1d,  &
                          dowriteout,dorad,dotdwrite,doazimwrite,dorestart,  &
-                         getdbz,getvt,getsed,getqdiags,dotbud,doqbud)
+                         getdbz,getvt,getsed,getqdiags,dotbud,doqbud,u3d,v3d,xland)
       endif
 
       ENDIF

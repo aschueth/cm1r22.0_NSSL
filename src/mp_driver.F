@@ -21,7 +21,7 @@
                          p3a,p3o,effc,effi,effs,effr,effg,effis,    &
                          tdiag,qdiag,out2d,out3d,tmp2d,tmp1d,  &
                          dowriteout,dorad,dotdwrite,doazimwrite,dorestart,  &
-                         getdbz,getvt,getsed,getqdiags,dotbud,doqbud)
+                         getdbz,getvt,getsed,getqdiags,dotbud,doqbud,u3d,v3d,xland)
 
     use input
     use constants, only : pi,cp,cpv,cpl,cpi,rd,rv,rddcv,rovcp,cpdrd,lv1,ls1,xlv,xls,xlf,  &
@@ -38,6 +38,7 @@
     use module_mp_jensen_ishmael , only : mp_jensen_ishmael
     use mp_wsm6 , only : refl10cm_wsm6,mp_wsm6_init
     use mmm_physics_wrapper_module, only : mp_wsm6_wrapper,mp_wsm6_effectRad_wrapper
+    use fsbm_cm1, only : fsbm_driver,fsbm_dbz
 
     implicit none
 
@@ -72,6 +73,9 @@
     logical, intent(in) :: dowriteout,dorad,dotdwrite,doazimwrite,dorestart
     logical, intent(inout) :: getdbz,getvt,getsed,getqdiags
     logical, intent(in) :: dotbud,doqbud
+    real, intent(in), dimension(ib:ie+1,jb:je,kb:ke) :: u3d
+    real, intent(in), dimension(ib:ie,jb:je+1,kb:ke) :: v3d
+    real, intent(in), dimension(ib:ie,jb:je) :: xland
 
     !........
 
@@ -1489,6 +1493,18 @@
               enddo
             endif
 
+
+!ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+!ccc     fast spectral bin microphysics (FSBM-2;  mp_fsbm.F)  cccccccccc
+!ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+
+        ELSEIF(ptype.eq.60)THEN
+
+          call pdefq(    0.0,asq(1),ruh,rvh,rmh,rho,q3d(ib,jb,kb,1))
+          call fsbm_driver(nstep,dt,u3d,v3d,w3d,th0,th3d,pi0,pp3d,prs,rho,rmh,xland,q3d,  &
+                           rain,prate,ruh,rvh,qbudget(6))
+          ! reflectivity from the bins (Rayleigh)
+          if(getdbz .and. qd_dbz.ge.1 ) call fsbm_dbz(rho,q3d,qdiag(ibdq,jbdq,kbdq,qd_dbz))
 
 !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 !ccc     WSM6          ccccccccccccccccccccccccccccccccccccccccccccccccc
