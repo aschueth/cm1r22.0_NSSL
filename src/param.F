@@ -49,6 +49,7 @@
       use mp_wsm6 , only : mp_wsm6_init
       use microphy_p3, only : p3_init
       use module_mp_jensen_ishmael, only : jensen_ishmael_init
+      use fsbm_cm1, only : fsbm_params_read,fsbm_init,sbm_hail,sbm_aerosol,sbm_aero_bdy_nl,nsbm_q,sbm_ibin1
       use module_mp_nssl_2mom, only: nssl_2mom_init, rho_qr, cnor, rho_qs,        &
                         cnos, rho_qh, rho_qhl, cnoh, ccn, irenuc, infall, alphah, alphahl, &
                         imurain, icdx, icdxhl, dfrz, hldnmn, iferwisventr,        &
@@ -1079,14 +1080,14 @@
         eqtset = 1
       ENDIF
       !-----
-      IF( (ptype.eq.4.or.ptype.eq.7.or.ptype.eq.50.or.ptype.eq.51.or.ptype.eq.52.or.ptype.eq.53.or.ptype.eq.55) .and. eqtset.eq.2 )THEN
+      IF( (ptype.eq.4.or.ptype.eq.7.or.ptype.eq.50.or.ptype.eq.51.or.ptype.eq.52.or.ptype.eq.53.or.ptype.eq.55.or.ptype.eq.60) .and. eqtset.eq.2 )THEN
         if(myid.eq.0)then
         print *,'  -------------------------------- '
         print *
         print *,'  ptype      = ',ptype
         print *,'  eqtset     = ',eqtset
         print *
-        print *,'  ptype=4,7,50,51,52,53,55 requires eqtset=1 '
+        print *,'  ptype=4,7,50,51,52,53,55,60 requires eqtset=1 '
         print *
         print *,'  ... setting eqtset to 1 ... '
         print *
@@ -3165,6 +3166,7 @@
         if( ptype.eq.52 ) param_mp = 'Predicted Particle Property (P3)'
         if( ptype.eq.53 ) param_mp = 'Predicted Particle Property (P3)'
         if( ptype.eq.55 ) param_mp = 'Jensen_ISHMAEL'
+        if( ptype.eq.60 ) param_mp = 'fast_SBM'
       endif
       if( idoles )then
         ! LES subgrid:
@@ -5035,6 +5037,82 @@
 !  insert new ptype here
 
 !!!        ELSEIF(ptype.eq.xxx)THEN    ! new microphysics scheme
+!-----------------------------------------------------------------------
+!  fast spectral bin microphysics (WRF FSBM-2;  mp_fsbm.F,
+!  module_mp_fast_sbm.F)
+        ELSEIF(ptype.eq.60)THEN
+
+          call fsbm_params_read
+          if(dowr) write(outfile,*)
+          if(dowr) write(outfile,*) '  Calling fsbm_init (fast spectral bin microphysics) '
+          call fsbm_init(dtl)
+          if(dowr) write(outfile,*) '  sbm_hail, sbm_aerosol, sbm_aero_bdy_nl = ',sbm_hail,sbm_aerosol,sbm_aero_bdy_nl
+          if(dowr) write(outfile,*)
+
+          iice = 1
+          idm  = 1
+
+          ! qv, qc, qr, qi, qs, qg (sums over the bins), then the bins:
+          ! drops, ice+snow, hail (or graupel), aerosol;  the bins are in
+          ! the "particle volume" range (not counted as condensate)
+          numq = nsbm_q
+          nqv  = 1
+          nql1 = 2
+          nql2 = 3
+          nqs1 = 4
+          nqs2 = 6
+          nnc1 = 0
+          nnc2 = 0
+          nvl1 = sbm_ibin1
+          nvl2 = numq
+
+          cloudvar = .false.
+          cloudvar(2) = .true.
+          cloudvar(4) = .true.
+          cloudvar(5) = .true.
+          cloudvar(6) = .true.
+
+          qname(1) = 'qv '
+          qname(2) = 'qc '
+          qname(3) = 'qr '
+          qname(4) = 'qi '
+          qname(5) = 'qs '
+          qname(6) = 'qg '
+          do n=1,33
+            write(qname(sbm_ibin1+n-1),'(a1,i2.2)')    'l',n
+            write(qname(sbm_ibin1+33+n-1),'(a1,i2.2)') 's',n
+            write(qname(sbm_ibin1+66+n-1),'(a1,i2.2)') 'h',n
+          enddo
+          do n=1,43
+            write(qname(sbm_ibin1+99+n-1),'(a1,i2.2)') 'a',n
+          enddo
+          do n=1,numq
+            qunit(n) = 'kg/kg'
+            qmag(n)  = 1.0e-2
+          enddo
+          do n=sbm_ibin1+99,numq
+            qunit(n) = '#/g'
+            qmag(n)  = 1.0e3
+          enddo
+
+          nbudget = 10
+          budname(1) = 'tcond '
+          budname(2) = 'tevac '
+          budname(3) = 'tauto '
+          budname(4) = 'taccr '
+          budname(5) = 'tevar '
+          budname(6) = 'train '
+          budname(7) = 'erain '
+          budname(8) = 'qsfc  '
+          budname(9) = 'esfc  '
+          budname(10) = 'erad  '
+          budrain = 6
+          if(dowr) write(outfile,*)
+          if(dowr) write(outfile,*) ' ----------------------------------------------- '
+          if(dowr) write(outfile,*) '  ... using fast spectral bin microphysics (FSBM-2) ... '
+          if(dowr) write(outfile,*) '         numq   = ',numq
+          if(dowr) write(outfile,*) ' ----------------------------------------------- '
+          if(dowr) write(outfile,*)
 
 !-----------------------------------------------------------------------
 !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc

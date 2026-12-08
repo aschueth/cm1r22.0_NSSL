@@ -59,6 +59,7 @@
       use lsnudge_module
       use autotrans_module, only : X_kal,P_kal,X_lqg,autotrans_step
       use tlm_module, only : dotlm,nktlm,utlm,vtlm
+      use fsbm_cm1, only : fsbm_tho,fsbm_qvo
 #ifdef MPI
       use mpi
 #endif
@@ -1997,6 +1998,26 @@
     ENDIF
 
     if(doinfo) call writeinfo(in_file,orecs,orecu,orecv,orecw,'  tlm:')
+
+    !...................................................................
+    ! fast spectral bin microphysics (ptype = 60, mp_fsbm.F):  the
+    ! previous step's theta and qv
+
+    IF( imoist.eq.1 .and. ptype.eq.60 )THEN
+      in_file = in_file_yes
+      call writer(ni,nj,1,nk,nx,ny,fsbm_tho(ib,jb,1),'fsbm_tho',       &
+                  ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
+      call writer(ni,nj,1,nk,nx,ny,fsbm_qvo(ib,jb,1),'fsbm_qvo',       &
+                  ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
+                  ncid,time_index,rfmt,restart_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  dat1(1,1),dat2(1,1),dat3(1,1,1),reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
+    ELSE
+      in_file = in_file_no
+    ENDIF
+
+    if(doinfo) call writeinfo(in_file,orecs,orecu,orecv,orecw,'  fsbm:')
 
     !...................................................................
 

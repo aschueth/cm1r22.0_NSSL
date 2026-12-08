@@ -54,6 +54,7 @@
       use constants, only : g,cp,rovcp,reps,repsm1,p00,rp00,karman
       use misclibs, only : calcuh,calccpch,calccref,calcvort
       use getcape_module, only : getcape
+      use fsbm_cm1, only : sbm_ibin1,sbm_output_bins
       use cm1libs , only : rslf,rsif
       use ib_module, only : ibib,ieib,jbib,jeib,kbib,keib,kmaxib
       use ib7_module, only : ib7_frac_s
@@ -3778,7 +3779,8 @@
 
       do n=1,numq
 
-        if(n.ne.nqv)then
+        ! (fast SBM:  the bins only with sbm_output_bins = 1)
+        if(n.ne.nqv .and. .not.( ptype.eq.60 .and. n.ge.sbm_ibin1 .and. sbm_output_bins.eq.0 ))then
 
           text1='        '
           text2='                              '

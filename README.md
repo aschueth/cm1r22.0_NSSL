@@ -29,6 +29,7 @@ features have their own READMEs.
 | [Buildings that move with the ground](#buildings-that-move-with-the-ground) | `ib_init = 7`, `&building_params` | `README.namelist`, `docs/ib7/README.md` | `tests/test_ib7.py` | c3aa7d0 |
 | [Building damage](#building-damage) | `ib_damage = 1, 2` | `README.namelist` | `tests/test_ib7_damage.py` | 643c20f |
 | [Parcel vorticity budget and pressure decomposition](#parcel-vorticity-budget-and-pressure-decomposition) | `prcl_vortbud`, `prcl_pdcomp` | `README.namelist` (param13) | `tests/test_parcel_vb.py` | b3b6d1e |
+| [Fast spectral bin microphysics (FSBM-2)](#fast-spectral-bin-microphysics-fsbm-2) | `ptype = 60`, `&sbm_params` | `README.namelist` (sbm_params) | `tests/test_fsbm.py` | — |
 
 **Reproducibility.** Every feature was tested to give bit-for-bit identical
 results across processor counts and across restarts (binary and netCDF
@@ -314,3 +315,71 @@ damage state is restarted from `cm1rst_XXXXXX_ib7.dat`.
 - On a 2 km supercell, the time-integrated budgets close with correlations
   of 0.64–0.93, and the main terms have regression coefficients near 1.
   Expect closer agreement on finer grids.
+
+## Fast spectral bin microphysics (FSBM-2)
+
+`ptype = 60`: WRF's fast spectral bin microphysics (`mp_physics = 30`;
+Shpund et al. 2019, *JGR Atmos.* 124), ported from WRF 4.8.
+
+- **What is predicted.** Size distributions of 33 mass-doubling bins for
+  liquid drops, for ice crystals plus snow, and for hail (or graupel,
+  `sbm_hail = 0`), and a 43-bin aerosol. All are advected as moisture
+  variables (148 in total).
+- **Bulk totals.** `qc`, `qr`, `qi`, `qs` and `qg` are sums over the bins,
+  recomputed every step. CM1 uses them for condensate loading, radiation and
+  output. Set `sbm_output_bins = 1` to write the bins as well.
+- **Processes.** Aerosol activation, condensation and evaporation, ice
+  nucleation, deposition and sublimation, collisions with
+  pressure-dependent kernels, freezing, melting, raindrop and snow breakup,
+  and sedimentation.
+- **Reflectivity** (`output_dbz`) is computed from the bins (Rayleigh;
+  ice, snow and hail as melted spheres times 0.224).
+- **Lookup tables.** The scheme needs the tables in `run/SBM_input_33`, from
+  [WRF](https://www2.mmm.ucar.edu/wrf/src/wrf_files/SBM_input_33.tgz).
+  `tests/rt.py` links that directory into its run directories.
+
+Start with continental aerosol (`sbm_aerosol = 1`, the default) or maritime
+aerosol (`2`). `sbm_aero_bdy_nl = 1` resets the aerosol near the lateral
+boundaries every step, as WRF does on its outer domain.
+
+**Changes from WRF**, each marked `CM1:` in `src/module_mp_fast_sbm.F`:
+
+- Every column computes surface precipitation from its own fall speeds. WRF
+  uses the last column of the tile, so its rain depends on the domain
+  decomposition.
+- One-sided differences in the ice-nucleation advection terms are used only
+  at true domain edges, not at processor boundaries.
+- The radar tables are loaded only if the radar operator is on (it is off).
+- A broadcast of the wrong size is fixed.
+
+**Restarts and processors.** The previous step's θ and qv are stored in the
+restart files. Results are bit-for-bit identical:
+
+- across restarts, in both formats;
+- between 1 and 4 processors.
+
+**Cost.** About 7.5 times Morrison: 30 minutes of the default 2 km
+supercell (60 × 60 × 40) take 0.155 core-hours, against 0.021 for
+Morrison.
+
+**Water conservation.** In a periodic domain with no surface fluxes, total
+water (weighted by the base-state density) stays within 1×10⁻⁵ over 30
+minutes. Morrison (`ptype = 5`) drifts by 6×10⁻⁵ in the same setup.
+
+**Comparison with WRF.** WRF 4.8 (`em_quarter_ss`, 2 km, 160 km domain,
+maritime aerosol) and CM1 (default supercell) were each run for 2 hours with
+FSBM-2 and with Morrison. In both models FSBM-2 gives a much weaker cold pool
+than Morrison, by about the same factor:
+
+| At 2 h, FSBM-2 ÷ Morrison | WRF | CM1 |
+|---|---|---|
+| Surface rain | 0.65 | 0.60 |
+| Cold-pool area (θρ′ < −1 K) | 0.41 | 0.46 |
+| Coldest θρ′ near the surface | 0.50 (−5.1 / −10.3 K) | 0.44 (−4.0 / −9.0 K) |
+| Mean cold-pool intensity C | 0.61 | 0.57 |
+
+In both models the FSBM-2 cold pool is a thin −2 to −4 K pool behind the
+rear-flank gust front. Much of the forward-flank rain falls into air that is
+barely cooled. The weak cold pool is a property of the scheme, not of the
+port: the rain has larger drops (median mean diameter 2.5–3 mm), which
+evaporate less, and there is about 40% less of it.

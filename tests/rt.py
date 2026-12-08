@@ -50,7 +50,7 @@ def run(name, exe, settings, np=1, restart_from=None, namelist=None, timeout=360
     os.makedirs(d)
     for f in os.listdir(RUN):
         src = os.path.join(RUN, f)
-        if f == "namelist.input" or os.path.isdir(src):
+        if f == "namelist.input" or (os.path.isdir(src) and f != "SBM_input_33"):
             continue
         link_or_copy(src, os.path.join(d, f))
     text = open(namelist or os.path.join(RUN, "namelist.input")).read()
@@ -67,7 +67,7 @@ def run(name, exe, settings, np=1, restart_from=None, namelist=None, timeout=360
         cmd = ["mpirun", "-np", str(np)] + cmd
     with open(os.path.join(d, "log.txt"), "w") as log:
         r = subprocess.run(cmd, cwd=d, stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
-    tail = open(os.path.join(d, "log.txt")).read()[-3000:]
+    tail = open(os.path.join(d, "log.txt"), errors="replace").read()[-3000:]
     ok = r.returncode == 0 and "Program terminated normally" in tail
     print("%-34s %s" % (name, "ok" if ok else "FAILED (exit %d)" % r.returncode))
     if not ok:

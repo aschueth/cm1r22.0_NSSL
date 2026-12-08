@@ -86,6 +86,7 @@
       use lsnudge_module
       use autotrans_module, only : X_kal,P_kal,X_lqg,autotrans_step
       use tlm_module, only : dotlm,nktlm,utlm,vtlm,tlm_loaded
+      use fsbm_cm1, only : fsbm_tho,fsbm_qvo
       use goddard_module, only : consat,consat2
       use lfoice_module, only : lfoice_init
       use bc_module, only : bc2d
@@ -3446,11 +3447,13 @@
 !  before it existed end here.  Without the group, with dotlm off, or
 !  with interpolation, tlm_start sets the TLM wind from the model wind.
 
+    ! (the group's info record is always written:  read it even when
+    ! dotlm is off, so the groups after it are found)
     tlm_loaded = .false.
-    IF( dotlm )THEN
+    IF( dotlm .or. (imoist.eq.1 .and. ptype.eq.60) )THEN
       if( more_info() )then
         call readinfo(in_file,myid,oorecs,oorecu,oorecv,oorecw,'  tlm:')
-        if( in_file.eq.in_file_yes .and. .not. dointerp )then
+        if( dotlm .and. in_file.eq.in_file_yes .and. .not. dointerp )then
           call  readr(ni+1,nj,1,nktlm,nx+1,ny,utlm(ib,jb,1),'utlm    ',   &
                   ni,nj,ngxy,myid,numprocs,nodex,nodey,orecu,ufile,   &
                   ncid,time_index,restart_read_format,restart_read_filetype,myi1p,myi2p,myj1p,myj2p, &
@@ -3462,7 +3465,27 @@
           tlm_loaded = .true.
         endif
       endif
-      if(myid.eq.0) print *,'  TLM state in the restart file:  ',tlm_loaded
+      if(myid.eq.0 .and. dotlm) print *,'  TLM state in the restart file:  ',tlm_loaded
+    ENDIF
+
+!---------------------------------------------------------------
+!  fast spectral bin microphysics (ptype = 60):  the previous step's
+!  theta and qv (the group after tlm)
+
+    IF( imoist.eq.1 .and. ptype.eq.60 )THEN
+      if( more_info() )then
+        call readinfo(in_file,myid,oorecs,oorecu,oorecv,oorecw,'  fsbm:')
+        if( in_file.eq.in_file_yes .and. .not. dointerp )then
+          call  readr(ni,nj,1,nk,nx,ny,fsbm_tho(ib,jb,1),'fsbm_tho',       &
+                  ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
+                  ncid,time_index,restart_read_format,restart_read_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  dat1(1,1),dat2(1,1),dat3(1,1,1),datk1(0,0),datk2(0,0),datk3(0,0),nx,ny,nz,ix,iy,iz,rx,ry,rz,nxold,nyold,nzold,sigma(0),sigma0(0),info,reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
+          call  readr(ni,nj,1,nk,nx,ny,fsbm_qvo(ib,jb,1),'fsbm_qvo',       &
+                  ni,nj,ngxy,myid,numprocs,nodex,nodey,orecs,sfile,   &
+                  ncid,time_index,restart_read_format,restart_read_filetype,myi1p,myi2p,myj1p,myj2p, &
+                  dat1(1,1),dat2(1,1),dat3(1,1,1),datk1(0,0),datk2(0,0),datk3(0,0),nx,ny,nz,ix,iy,iz,rx,ry,rz,nxold,nyold,nzold,sigma(0),sigma0(0),info,reqt,ppnode,d3n,d3t,mynode,nodeleader,nodes,d2is,d2js,d3is,d3js)
+        endif
+      endif
     ENDIF
 
 !---------------------------------------------------------------
