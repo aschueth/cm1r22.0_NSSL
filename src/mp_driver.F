@@ -39,6 +39,7 @@
     use mp_wsm6 , only : refl10cm_wsm6,mp_wsm6_init
     use mmm_physics_wrapper_module, only : mp_wsm6_wrapper,mp_wsm6_effectRad_wrapper
     use fsbm_cm1, only : fsbm_driver,fsbm_dbz
+    use sdm_cm1, only : sdm_driver,sdm_dbz
 
     implicit none
 
@@ -1505,6 +1506,18 @@
                            rain,prate,ruh,rvh,qbudget(6))
           ! reflectivity from the bins (Rayleigh)
           if(getdbz .and. qd_dbz.ge.1 ) call fsbm_dbz(rho,q3d,qdiag(ibdq,jbdq,kbdq,qd_dbz))
+
+!ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+!ccc     super-droplet method (SCALE-SDM;  mp_sdm.F)  cccccccccccccccccc
+!ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+
+        ELSEIF(ptype.eq.70)THEN
+
+          call pdefq(    0.0,asq(1),ruh,rvh,rmh,rho,q3d(ib,jb,kb,1))
+          call sdm_driver(nstep,dt,u3d,v3d,w3d,th0,th3d,pi0,pp3d,prs,rho,q3d,  &
+                          rain,prate,ruh,rvh,qbudget(6),zf)
+          ! reflectivity from the super-droplets (Rayleigh)
+          if(getdbz .and. qd_dbz.ge.1 ) call sdm_dbz(qdiag(ibdq,jbdq,kbdq,qd_dbz))
 
 !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 !ccc     WSM6          ccccccccccccccccccccccccccccccccccccccccccccccccc

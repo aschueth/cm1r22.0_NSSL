@@ -1433,6 +1433,23 @@
 !  iinit = 14
 !     Gravity current setup from Bryan and Rotunno (2014) (BR14)
 
+      ELSEIF(iinit.eq.15)THEN
+
+        ! low-level heating (Khain et al. 2004, JAS 61, 2963;  the 2-D
+        ! cumulonimbus of Shima et al. 2020, GMD 13, 4107):  theta
+        ! tendency heat_rate*X(x)*Z(z) for t < heat_time, with X a parabola
+        ! (1 at heat_cx, 0 at heat_cx +/- heat_wx/2) and
+        ! Z = exp(-2*(z/1000 m - 0.5));  no initial perturbation (solve1.F)
+        ! user settings:
+        heat_time = 1200.0                 ! duration (s)
+        heat_rate =   10.0                 ! K/h
+        heat_cx   = minx + 5000.0          ! centre in x (m)
+        heat_wx   = 10000.0                ! width in x (m)
+
+        if(dowr) write(outfile,*)
+        if(dowr) write(outfile,*) '  Low-level heating (Khain et al 2004):  ',heat_rate,' K/h until ',heat_time,' s'
+        if(dowr) write(outfile,*)
+
       ELSEIF(iinit.eq.14)THEN
 
         ! user settings:

@@ -4,12 +4,17 @@ This is [CM1](https://www2.mmm.ucar.edu/people/bryan/cm1/) release 22.0
 (George Bryan, NCAR), with additions for tornado, storm-following,
 nested/real-data, and building-interaction research. Everything new is
 **off by default**. With the new options off, results are the same as stock
-cm1r22.0, with three exceptions:
+cm1r22.0, with four exceptions:
 
 - the `build.sh` compiler fix, described under [Building](#building);
 - the removal of `umovesfc`/`vmovesfc` and `do_adapt_move`, described under
   [LQG storm-centering](#lqg-storm-centering-automove);
-- binary restart files written before the LQG change can't be read. The stock
+- binary restart files written before the LQG change can't be read;
+- on a restart, `iinit = 12` (updraft nudging) is kept, so the nudging goes
+  on. Stock CM1 sets `iinit = 0` on every restart, which silently stopped
+  it (see [Super-droplet method](#super-droplet-microphysics-scale-sdm)).
+
+The stock
 documentation (`README`, `README.namelist`, `README.*`) still applies. New
 namelist options are documented in `README.namelist`, and the larger
 features have their own READMEs.
@@ -30,6 +35,7 @@ features have their own READMEs.
 | [Building damage](#building-damage) | `ib_damage = 1, 2` | `README.namelist` | `tests/test_ib7_damage.py` | 643c20f |
 | [Parcel vorticity budget and pressure decomposition](#parcel-vorticity-budget-and-pressure-decomposition) | `prcl_vortbud`, `prcl_pdcomp` | `README.namelist` (param13) | `tests/test_parcel_vb.py` | b3b6d1e |
 | [Fast spectral bin microphysics (FSBM-2)](#fast-spectral-bin-microphysics-fsbm-2) | `ptype = 60`, `&sbm_params` | `README.namelist` (sbm_params) | `tests/test_fsbm.py` | aec86fa |
+| [Super-droplet microphysics (SCALE-SDM)](#super-droplet-microphysics-scale-sdm) | `ptype = 70`, `&sdm_params` | `README.namelist` (sdm_params) | `tests/test_sdm.py` | COMMIT |
 
 **Reproducibility.** Every feature was tested to give bit-for-bit identical
 results across processor counts and across restarts (binary and netCDF
@@ -383,3 +389,85 @@ rear-flank gust front. Much of the forward-flank rain falls into air that is
 barely cooled. The weak cold pool is a property of the scheme, not of the
 port: the rain has larger drops (median mean diameter 2.5–3 mm), which
 evaporate less, and there is about 40% less of it.
+
+---
+
+## Super-droplet microphysics (SCALE-SDM)
+
+`ptype = 70`: the super-droplet method with mixed-phase microphysics of
+SCALE-SDM 0.2.5-2.2.2 (Shima et al. 2020, *Geosci. Model Dev.* 13, 4107;
+Shima et al. 2009, *QJRMS* 135, 1307), ported to `src/mp_sdm.F`.
+
+- **What is predicted.** Lagrangian super-droplets, each standing for *n*
+  identical particles: an aerosol particle, a drop, or an ice particle (a
+  porous spheroid with two radii, density, rime mass, number of monomers,
+  and the freezing temperature of its ice nuclei). There are no
+  hydrometeor categories.
+- **Processes**, in SCALE's order of substeps: condensation and evaporation
+  (Köhler), collision–coalescence, riming and aggregation (Monte Carlo),
+  motion with the wind plus terminal velocity (Beard 1976 drops, Böhm 1992
+  ice), immersion freezing (Niemand et al. 2012), homogeneous freezing at
+  −38 °C, melting, and deposition and sublimation with habit.
+- **Coupling.** θ and qv are CM1's. `qc`, `qr`, `qi`, `qs` and `qg` are
+  diagnosed from the super-droplets every step, for condensate loading,
+  radiation and output. Reflectivity (`output_dbz`) is computed from the
+  super-droplets.
+- **Grid.** Flat terrain and a uniform horizontal grid; vertical stretching
+  is allowed. Lateral boundaries are periodic, or open (super-droplets that
+  leave are removed, none flow in).
+- **Number of super-droplets.** `sdm_inisdnc` per `sdm_sdnmlvol` (default 8
+  per 125 m cube), so thin layers of a stretched grid get fewer per cell.
+  `sdm_seed` changes every random number, for ensembles; it does not set
+  the number.
+- **OpenACC.** The particle loops carry `!$acc` directives. A CPU build
+  ignores them; there is no namelist switch.
+
+**Changes from SCALE-SDM**, marked `CM1:` in the code: random numbers are
+counter-based (from each super-droplet's identity, the step and the
+purpose), and super-droplets are kept sorted by grid cell and identity, so
+results do not depend on the number of processors. Initial super-droplets
+are made per grid cell. Momentum coupling is through CM1's condensate
+loading, and latent heating uses CM1's constants (`eqtset = 1`, set
+automatically).
+
+**Restarts and processors.** The super-droplets are written to
+`cm1rst_sdm_XXXXXX.dat`, which any number of processors can read. Results
+are bit-for-bit identical across restarts (both formats) and between 1 and
+4 processors.
+
+**`iinit = 12` on restarts.** Stock CM1 sets `iinit = 0` on every restart.
+For updraft nudging (`iinit = 12`) this silently stopped the forcing, so a
+restarted run differed from an uninterrupted one. `iinit = 12` and the new
+`iinit = 15` are now kept on a restart.
+
+**Comparison with SCALE-SDM.** `iinit = 15` adds the low-level heating of the
+2-D cumulonimbus in Shima et al. (2020, sect. 5; Khain et al. 2004): 10 K/h
+for 20 minutes. SCALE-SDM was built and run for that case, and CM1 was run
+with the same grid (480 × 128, 125 m), the same super-droplet density,
+no subgrid turbulence and a w sponge above 15 km (`python test_sdm.py
+khain`). The two models have different dynamical cores, so this compares
+the whole models, not the microphysics alone:
+
+| 90 min | SCALE-SDM | CM1 |
+|---|---|---|
+| Max cloud water path (kg m⁻²) | 0.58 | 0.59 |
+| Max rain water path (kg m⁻²) | 0.73 | 0.67 |
+| Max ice path (kg m⁻²) | 0.80 | 0.77 |
+| Time of max rain water path | 40 min | 38 min |
+| Surface precipitation (mm, domain mean) | 1.45 | 1.35 |
+| Max updraft (m/s) | 25.9 | 35.7 |
+
+Precipitation falls in the same place. In CM1, ice and graupel decay about
+30% faster after 50 minutes, and the second updraft pulse is stronger. Only
+one CM1 realization has been run, so how much of this is sampling noise is
+not known yet. Figures and the script are in `docs/sdm/`.
+
+![water paths](docs/sdm/khain_series.png)
+![sections](docs/sdm/khain_sections.png)
+
+**Cost.** The Khain case took 5.7 core-hours in CM1 (serial) and 22
+core-hours in SCALE-SDM, whose 2-D domain is two cells deep in y.
+
+**Water conservation.** In the periodic 2-D test (`python test_sdm.py
+water`), total water changes by 3×10⁻³ in 30 minutes, about the same as
+Morrison (3.3×10⁻³) in the same setup.

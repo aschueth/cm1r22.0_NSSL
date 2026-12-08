@@ -221,6 +221,7 @@
            tsk0,tmn0,xland0,oml_hml0,oml_gamma,                               &
            dmax,zdeep,lamx,lamy,xcent,ycent,aconv,convtime,                   &
            xc_uforce,xr_uforce,zr_uforce,alpha_uforce,t1_uforce,t2_uforce,    &
+           heat_time,heat_rate,heat_cx,heat_wx,                               &
            xc_wnudge,xr_wnudge,zr_wnudge,alpha_wnudge,t1_wnudge,t2_wnudge,    &
            yc_wnudge,yr_wnudge,zc_wnudge,wmax_wnudge,                         &
            rxrwnudge,ryrwnudge,rzrwnudge,                                     &

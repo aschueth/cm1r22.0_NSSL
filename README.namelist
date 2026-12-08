@@ -529,6 +529,9 @@
              55 = Jensen's ISHMAEL (Ice-Spheroids Habit Model with Aspect-ratio Evolution)
              60 = fast spectral bin microphysics (WRF's FSBM-2, Shpund et al.
                   2019;  see the sbm_params section below)
+             70 = super-droplet method with mixed-phase microphysics
+                  (SCALE-SDM, Shima et al. 2020;  see the sdm_params
+                  section below)
 
  ihail - Use hail or graupel for large ice category when ptype=2,5.
           (Goddard-LFO and Morrison schemes only)
@@ -715,6 +718,11 @@
                                    11 = Skamarock-Klemp IG wave perturbation
                                    12 = updraft nudging (Naylor and Gilmore 2012)
                                    14 = Bryan-Rotunno cold pool in shear (BR14)
+                                   15 = low-level heating (Khain et al 2004;
+                                        the 2-D cumulonimbus of Shima et al
+                                        2020):  10 K/h for 20 min
+    (on a restart iinit is set to 0, except 12 and 15, whose forcing
+     continues in time)
 
  irandp - Include random perturbations in the initial conditions?
                 0 = no
@@ -2840,6 +2848,69 @@
                      condition);  0 = no                       (default 0)
   sbm_output_bins -  1 = write every bin to the 3-D output;  0 = only
                      qc, qr, qi, qs, qg                        (default 0)
+
+-------------------------------------------------------------------------
+
+  sdm_params section:  super-droplet method  (ptype = 70;  src/mp_sdm.F)
+
+  The super-droplet method (SDM) with mixed-phase microphysics of
+  SCALE-SDM 0.2.5-2.2.2 (Shima et al. 2020, Geosci. Model Dev. 13, 4107;
+  Shima et al. 2009, QJRMS 135, 1307).  Each super-droplet stands for
+  "n" identical particles (its multiplicity):  an aerosol particle, a
+  drop, or an ice particle (a porous spheroid with equatorial and polar
+  radii, density, rime mass, number of monomers, and the freezing
+  temperature of its ice nuclei).  There are no hydrometeor categories.
+  The super-droplets move with the wind plus their terminal velocity
+  (Beard 1976 drops, Boehm 1992 ice);  processes:  condensation and
+  evaporation (Koehler), collision-coalescence, riming and aggregation
+  (Monte Carlo), immersion freezing (Niemand et al. 2012), homogeneous
+  freezing at -38 C, melting, deposition and sublimation with habit.
+  qv and theta are CM1's;  qc, qr, qi, qs, qg are diagnosed from the
+  super-droplets every step (loading, radiation, output):  liquid below /
+  above radius sdm_rqc2qr;  ice with rime > 30% of its mass is qg, other
+  ice with more than 10 monomers qs, the rest qi.  Reflectivity
+  (output_dbz) is computed from the super-droplets (Rayleigh;  ice as
+  melted spheres times 0.224).  Surface precipitation:  rain, prate.
+  Needs flat terrain, a uniform horizontal grid, eqtset = 1 (set
+  automatically);  lateral boundaries periodic, or open (super-droplets
+  that leave are removed;  none flow in).  The super-droplets of a
+  restart go to cm1rst_sdm_XXXXXX.dat (one file, any number of
+  processors can read it).  Results do not depend on the number of
+  processors.  The loops carry OpenACC directives (a CPU build ignores
+  them).
+
+  sdm_cold          -  .true. = ice processes             (default .true.)
+  sdm_dtcmph        -  substeps (s) of condensation, coalescence, motion,
+                       melting/freezing, deposition;  each process runs
+                       nint(dt/sdm_dtcmph) times per time step
+                                          (default 0.1, 0.2, 0.4, 0.4, 0.1)
+  sdm_inisdnc       -  initial super-droplets per sdm_sdnmlvol (default 8)
+  sdm_sdnmlvol      -  volume (m^3) for sdm_inisdnc   (default 1953125 =
+                       125 m cubed:  8 per cell of a 125-m grid)
+  sdm_zlower, sdm_zupper - super-droplets are made between these heights
+                       (m);  above sdm_zupper they are removed
+                       (default 0, and the model top)
+  sdm_aslset        -  soluble aerosol:  -1 = (NH4)2SO4, van Zanten et al.
+                       2010 modes;  1 = (NH4)2SO4, Derksen et al. 2009;
+                       2 = NaCl;  3 or -3 = both;  12 = NaCl only
+                                                          (default -1)
+  sdm_fctr2multi    -  factor on the soluble aerosol number   (default 1)
+  sdm_rqc2qr        -  radius (m) dividing qc and qr       (default 40e-6)
+  sdm_colkrnl       -  drop collision kernel:  0 = Golovin, 1 = Long,
+                       2 = Hall (Davis, Jonas), 3 = geometric (default 2)
+  sdm_colbrwn       -  1 = add Brownian coagulation          (default 0)
+  sdm_n_mdust       -  number of mineral dust particles (ice nuclei),
+                       m^-3                                 (default 1e6)
+  sdm_mdust_dia     -  their diameter (m)                  (default 1e-6)
+  sdm_ratio_soluble -  fraction of the super-droplets that are soluble
+                       aerosol (with sdm_cold;  the rest are dust)
+                                                           (default 0.5)
+  sdm_iniasd_ratio  -  fraction of the dust super-droplets that are
+                       inactive above -38 C                (default 0.05)
+  sdm_tfmax, sdm_tfmin - range of the dust's freezing temperatures (C)
+                                                   (default -12, -36)
+  sdm_seed          -  changes every random number, e.g. for ensembles
+                                                             (default 0)
 
 -------------------------------------------------------------------------
 
