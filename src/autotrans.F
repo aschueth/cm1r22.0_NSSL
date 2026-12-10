@@ -746,9 +746,22 @@ call MPI_BCAST(Z_kalman,2,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,mpierr)! send ob
           xmean(i) = xmean(i) - xmean(nx)
         enddo
 
+        ! cold-pool threshold:  fixed (-4 K), or (lqg_cp_frac > 0) a fraction
+        ! of the coldest along-line mean theta' anywhere in the domain, no
+        ! weaker than -lqg_cp_floor (so that a weak or absent cold pool is
+        ! not tracked)
+        IF( lqg_cp_frac.gt.0.0 )THEN
+          tempvar = xmean(1)
+          do i=2, nx
+            tempvar = min(tempvar,xmean(i))
+          enddo
+          cp_threshold = min( lqg_cp_frac*tempvar , -lqg_cp_floor )
+        ELSE
+          cp_threshold = -4.0
+        ENDIF
+
         ! easternmost column at or below the threshold within 10 km of the estimated position
         idx = 0
-        cp_threshold = -4.0
 
         do i=1, nx
           ! column (cell centre) within 10 km of the estimated position

@@ -158,7 +158,7 @@ steady-state closed-form gains:
 | `automove` | Follows |
 |---|---|
 | 1 | Supercell: updraft-helicity centroid (needs FFTW) |
-| 2 | QLCS: cold-pool edge |
+| 2 | QLCS: cold-pool edge (fixed −4 K, or relative to the cold pool's strength with `lqg_cp_frac`) |
 | 3 | Tornado: maximum azimuthal-mean wind near the pressure minimum |
 | 4 | Hurricane (untested) |
 

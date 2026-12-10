@@ -204,6 +204,10 @@
       ! acceleration-noise variance (m2 s-4), and qlqr2-qlqr1 (the LQR
       ! position-closing time scale is 10**(lqg_delta/2) s)
       real, dimension(4) :: lqg_sigv2,lqg_delta
+      ! automove = 2 (QLCS) cold-pool edge threshold:  lqg_cp_frac > 0 uses
+      ! min( lqg_cp_frac * (coldest along-line mean theta'), -lqg_cp_floor );
+      ! lqg_cp_frac = 0 uses a fixed -4 K
+      real :: lqg_cp_frac,lqg_cp_floor
 
       real :: dx,dy,dz,dtl,cfl_limit,timax,run_time,                          &
            kdiff2,kdiff6,fcor,kdiv,alph,rdalpha,zd,xhd,alphobc,umove,vmove,   &
@@ -315,7 +319,7 @@
           wbc,ebc,sbc,nbc,bbc,tbc,irbc,roflux,nudgeobc,                 &
           isnd,iwnd,itern,iinit,                                        &
           irandp,irandprst,numrand,ibalance,iorigin,axisymm,imove,iptra,npt,pdtra, &
-          automove,lqg_sigv2,lqg_delta,iprcl,nparcels
+          automove,lqg_sigv2,lqg_delta,lqg_cp_frac,lqg_cp_floor,iprcl,nparcels
       namelist /param3/ kdiff2,kdiff6,fcor,kdiv,alph,rdalpha,zd,xhd,alphobc, &
                         umove,vmove,v_t,l_h,lhref1,lhref2,l_inf,brkup_db,ndcnst,nt_c, &
                         csound,cstar,solconrce,zenanglrce
