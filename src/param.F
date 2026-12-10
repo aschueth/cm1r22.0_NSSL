@@ -230,6 +230,8 @@
       ! 2, 3, 4 untuned (the r21.1 values)
       lqg_sigv2 = (/ -10.8 , -10.629036 , -10.629036 , -10.629036 /)
       lqg_delta = (/   1.4 ,   4.150867 ,   4.150867 ,   4.150867 /)
+      lqg_cp_frac  = 0.0   ! automove = 2:  0 = fixed -4 K threshold
+      lqg_cp_floor = 0.2   ! automove = 2:  smallest threshold magnitude (K)
       read(20,nml=param2,end=702)
 702   continue
       rewind(20)
@@ -457,6 +459,8 @@
       call MPI_BCAST(automove ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(lqg_sigv2,4,MPI_REAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(lqg_delta,4,MPI_REAL,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(lqg_cp_frac ,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(lqg_cp_floor,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(iptra    ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(npt      ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(pdtra    ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
@@ -2626,12 +2630,14 @@
 #ifndef FFTW
         if( automove.eq.1 ) doit = .true.
 #endif
+        if( lqg_cp_frac.lt.0.0 .or. lqg_cp_frac.gt.1.0 .or. lqg_cp_floor.lt.0.0 ) doit = .true.
         IF( automove.lt.0 .or. automove.gt.4 .or. imove.ne.1 .or. doit )THEN
           if(myid.eq.0)then
           print *
           print *,'  automove (LQG storm-centering) requires: '
           print *,'    automove = 0, 1 (supercell), 2 (QLCS), 3 (tornado), or 4 (hurricane)  (got ',automove,')'
           print *,'    imove = 1  (got ',imove,')'
+          print *,'    0 <= lqg_cp_frac <= 1  (got ',lqg_cp_frac,'),  lqg_cp_floor >= 0  (got ',lqg_cp_floor,')'
           print *,'    automove = 1 needs CM1 built with FFTW (-DFFTW -lfftw3)'
           print *
           endif
@@ -3351,6 +3357,8 @@
       if(dowr) write(outfile,*) 'automove  =',automove
       if(dowr) write(outfile,*) 'lqg_sigv2 =',lqg_sigv2
       if(dowr) write(outfile,*) 'lqg_delta =',lqg_delta
+      if(dowr) write(outfile,*) 'lqg_cp_frac  =',lqg_cp_frac
+      if(dowr) write(outfile,*) 'lqg_cp_floor =',lqg_cp_floor
       if(dowr) write(outfile,*) 'iptra     =',iptra
       if(dowr) write(outfile,*) 'npt       =',npt
       if(dowr) write(outfile,*) 'pdtra     =',pdtra

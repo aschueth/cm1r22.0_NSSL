@@ -23,6 +23,14 @@ cases:
            -4 K at first):  the observation falls back to the domain centre
     spinup restart an automove = 0 run with automove = 1 (spin-up first,
            then storm-centering)
+    cpfrac automove = 2 cold-pool threshold (lqg_cp_frac):  the default
+           (fixed -4 K) is bit-identical to a build without it (give that
+           build's cm1.exe as the 3rd argument), and restarts (binary and
+           netcdf) with lqg_cp_frac = 0.3 reproduce the full run
+    line   automove = 2 on a squall line from a line thermal (iinit = 8,
+           Weisman-Klemp sounding, 10 m/s of shear over 2.5 km, 240 x 40 km,
+           dx = 1 km, 4 h):  fixed -4 K (lqg_cp_frac = 0) vs relative
+           (lqg_cp_frac = 0.3)
 
 (1 vs 2 processors are not compared:  stock CM1 r22 differs between them
 for this case even with automove = 0.)
@@ -39,6 +47,11 @@ BASE = dict(output_format=2, timax=1800.0, tapfrq=600.0, statfrq=60.0)
 # QLCS mode (automove = 2) needs a cold pool:  CM1's cold pool (west half of
 # the domain, -6 K at the ground, 2.5 km deep), periodic north-south
 QLCS = dict(iinit=2, sbc=1, nbc=1)
+# squall line from a line thermal (north-south, random perturbations),
+# periodic north-south
+LINE = dict(iinit=8, isnd=5, iwnd=1, nx=240, ny=40, nz=40, dx=1000.0, dy=1000.0, dtl=6.0,
+            sbc=1, nbc=1, wbc=2, ebc=2, umove=0.0, vmove=0.0, automove=2,
+            timax=14400.0, tapfrq=900.0, statfrq=60.0)
 
 
 def exe(np_):
@@ -98,6 +111,26 @@ if __name__ == "__main__":
         for i in range(0, len(t), 10):
             print("t=%5.0f  Kalman x %7.0f u %5.2f   LQG x %7.0f umove %5.2f" % (
                 t[i], x["X_kal11"][i], x["X_kal31"][i], x["X_lqg11"][i], x["X_lqg31"][i]))
+    elif case == "cpfrac":
+        base_exe = sys.argv[3]
+        base_nml = os.path.join(os.path.dirname(os.path.dirname(base_exe)), "run", "namelist.input")
+        s = dict(BASE, automove=2, timax=1800.0, **QLCS)
+        run("lqg_cpf_new", exe(np_), s, np=np_)
+        run("lqg_cpf_old", base_exe, s, np=np_, namelist=base_nml)
+        for f in sorted(glob.glob(os.path.join(RUNS, "lqg_cpf_new", "cm1out_*.nc"))):
+            compare("lqg_cpf_new", "lqg_cpf_old", os.path.basename(f))
+        for fmt in (1, 2):
+            s = dict(BASE, automove=2, lqg_cp_frac=0.3, timax=2400.0, tapfrq=600.0, rstfrq=1200.0,
+                     restart_format=fmt, **QLCS)
+            full, rst = "lqg_cpf_full_f%d" % fmt, "lqg_cpf_rst_f%d" % fmt
+            run(full, exe(np_), s, np=np_)
+            run(rst, exe(np_), dict(s, irst=1, rstnum=1), np=np_, restart_from=full)
+            for b in ("cm1out_t000004.nc", "cm1out_t000005.nc"):
+                compare(full, rst, b)
+    elif case == "line":
+        for tag, f in (("fix", 0.0), ("rel", 0.3)):
+            run("lqg_line_" + tag, exe(np_), dict(BASE, lqg_cp_frac=f, **LINE), np=np_,
+                timeout=12 * 3600)
     elif case == "spinup":
         s = dict(BASE, automove=0, timax=1200.0, rstfrq=1200.0, restart_format=2)
         run("lqg_spin0", exe(np_), s, np=np_)

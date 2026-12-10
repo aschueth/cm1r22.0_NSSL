@@ -791,10 +791,12 @@
                       CM1 built with FFTW (-DFFTW, -lfftw3; build.sh does
                       this when the environment has FFTW).
                   2 = QLCS:  1D (x only) tracking of the leading edge of
-                      the cold pool:  the easternmost column where the
-                      y-mean theta' at the lowest level, relative to the
-                      eastern edge, is <= -4 K (the domain centre if no
-                      column is that cold)
+                      the cold pool:  the easternmost column, within 10 km
+                      of the predicted position, where the y-mean theta'
+                      at the lowest level, relative to the eastern edge,
+                      is at or below the threshold (the domain centre if
+                      no column is that cold).  The threshold is -4 K, or
+                      relative to the cold pool's strength (lqg_cp_frac)
                   3 = tornado:  2D tracking of the point with the largest
                       azimuthally averaged tangential wind (radius < 500 m,
                       lowest 200 m) within 500 m of the minimum pressure
@@ -851,6 +853,21 @@
              not been tuned.  The gains come from closed-form steady-state
              solutions (see autotrans.F), so any values may be used without
              recompiling.  Both may be omitted (the defaults are used).
+
+ lqg_cp_frac - automove = 2 (QLCS):  cold-pool threshold as a fraction of
+             the coldest y-mean theta' (lowest level, relative to the
+             eastern edge) anywhere in the domain:  the threshold is
+             min( lqg_cp_frac * coldest, -lqg_cp_floor ), recomputed every
+             step, so it follows the cold pool as it strengthens (in place
+             of a threshold that changes with time).  0 = fixed -4 K.
+             0.3 is a reasonable choice (-3 K for a -10 K cold pool).
+             Default:  0.0
+
+ lqg_cp_floor - automove = 2 with lqg_cp_frac > 0:  the smallest
+             threshold magnitude (K), so that noise before a cold pool
+             forms is not tracked (the domain centre is used until a
+             column is at least this cold).
+             Default:  0.2
 
  iptra - Integrate passive fluid tracer? (0=no, 1=yes)
 
