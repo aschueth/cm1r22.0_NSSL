@@ -1,146 +1,15 @@
 MODULE autotrans_module
 
-!~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-!       INSTRUCTIONS TO ADD AUTOTRANS (Linear Quadratic Gaussian storm-centering module)
-!                                 INTO VERSION CM1r22.0
-!
-!                                 CREATED BY ALEX SCHUETH (for cm1r19.10)
-!                                 PORTED FORWARD TO cm1r21.1
-!                                   LAST UPDATED 2026-12-03
-!          FEEL FREE TO CONTACT alex.schueth@ou.edu / schueth.alex@gmail.com
-!              OR OPEN AN ISSUE ON GITHUB WITH ANY PROBLEMS OR QUESTIONS
-!
-!*********    NOTE     ***************
-!   X_kal, P_kal, X_lqg are output in netcdf output via attributes, the stats file, and the restart files
-!                                                  in binary output via the stats file and the restart files
-!*************************************
-!
-!   PORTING NOTES (cm1r19.10 -> cm1r21.1):
-!     - solve.F has been split into solve1.F / solve2.F / solve3.F.
-!       The autotrans() call site is now in cm1.F, immediately before the
-!       solve3() call (instead of inside solve.F).
-!     - restart code has been split into restart_read.F / restart_write.F.
-!     - cm1r21.1 changed restart filenames:  the variables
-!       output_path / output_basename / strlen / baselen / totlen
-!       no longer exist.  Restart files are now hard-coded as
-!         cm1rst_x.dat       (restart_filetype.eq.1, format.eq.1)
-!         cm1rst_XXXXXX_x.dat        (restart_filetype.eq.2, format.eq.1)
-!         cm1rst_XXXXXX_YYYYYY.dat   (restart_filetype.eq.3, format.eq.1)
-!         cm1rst.nc          (restart_filetype.eq.1, format.eq.2)
-!         cm1rst_XXXXXX.nc   (restart_filetype.eq.2, format.eq.2)
-!       The base.F section that pre-reads the restart file to grab umove/
-!       vmove was updated accordingly.
-!     - nodemaster was renamed to nodeleader; updated in gather() below.
-!     - The companion LQG_INTEGRATION_NOTES.md (one directory up) lists
-!       every file and line where hooks were added in cm1r21.1.
-!
-!   PORTING NOTES (cm1r21.1 -> cm1r22.0, netcdf-restart branch):
-!     - The LQG state (X_kal, P_kal, X_lqg, autotrans_step,
-!       restarted_autotrans) and the ground-relative base-state winds
-!       (u0_gr, v0_gr) are module variables here, used by cm1.F, base.F,
-!       statpack.F, writeout_nc.F, restart_write.F and restart_read.F.
-!     - Restart files hold the LQG state as header items (binary and
-!       netcdf alike, restart_nc.F hdr_put/hdr_get), after vmove.
-!     - umove/vmove and u0/v0 come back from the restart file itself (as
-!       in r21.1, where restart_read overwrote the values base.F pre-read),
-!       so base.F no longer pre-reads the restart file.
-!     - FFTW is needed only for automove = 1 (build with -DFFTW -lfftw3;
-!       build.sh does this when the environment has FFTW).
-!     - Search for "automove" to find every hook.
-!     - autotrans() is called in cm1.F after the solve block (after solve3),
-!       where r22 called its own do_adapt_move:  the halo exchange of u3d,v3d
-!       is complete there, so the wind shift is applied to interior and halo
-!       points consistently (before solve3 the halos received pre-shift
-!       values from the neighbours, so MPI runs/restarts were not exact).
-!     - automove = 2 with no column below the cold-pool threshold uses the
-!       domain centre as the observation (r21.1 used the west edge).
-!     - automove = 1 also shifts ug,vg (relative to the domain), as
-!       automove = 2 does.
-!     - UH (at cell centres) is smoothed with a Gaussian kernel centred on
-!       index (1,1) and wrapped periodically (r21.1 centred it at nx/2 and
-!       applied a (-1)**(i+j) shift, exact only for even nx/ny, then mapped
-!       the centroid index to cell-face coordinates:  the observation was
-!       dx/2 west and dy/2 south of the UH centroid for even nx,ny).  The
-!       search window and the centroid now use cell-centre coordinates.
-!     - automove = 1:  at the start of tracking (autotrans_step = 0:  a cold
-!       start, or a restart of a run without tracking) umove,vmove are set
-!       to 2/3 of the 0-6 km mean wind (Flournoy et al. 2021), and the LQR
-!       state velocity starts there (in r21.1 this was done in base.F on
-!       restarts only, and was then overwritten by restart_read).
-!     - u0_gr,v0_gr have their ghost cells filled (base.F), and u0,v0 are
-!       set on the whole array (r21.1 set the ghost cells to -umove).
-!     - automove = 2:  the 10 km search window is applied per column (in
-!       r21.1 the test did not depend on the column).
-!     - No per-step prints to the log:  each LQG update writes one row to the
-!       sidecar file cm1out_lqg.csv in the run directory (subroutine lqg_csv:
-!       observation, prior/posterior Kalman state, P, Kalman gain, LQR gain,
-!       LQR state and control, umove/vmove).
-!     - Closed-form steady-state gains (see subroutine set_lqg_dt and
-!       the notes above kalman_gains_cf / lqr_gain_cf):  the Kalman gain is
-!       the steady-state alpha-beta gain (Kalata 1984) and the LQR gain the
-!       exact solution of the DARE, for the per-axis double integrator.  The
-!       Kalman gain is fixed (no covariance recursion;  P_kal holds the
-!       matching steady-state covariance, for output only), the hard-coded
-!       P, Q_LQR and the iterative DARE solver are gone.  Only two numbers
-!       set the tracking, per mode (namelist lqg_sigv2(automove),
-!       lqg_delta(automove)):
-!         sigv = 10**lqg_sigv2:  acceleration-noise variance (m2 s-4) of the
-!           discrete white-noise-acceleration model, with the observation
-!           variance R = 1 m2;  the filter is a 2nd-order low pass with
-!           natural frequency (sigv/R)**0.25 (1/omega = 501 s for -10.8)
-!           and damping 1/sqrt(2), for any dt.
-!         lqg_delta = qlqr2 - qlqr1 (R_LQR = 1, qlqr1 = lqg_qlqr1 = 8):  the
-!           domain matches the velocity of the estimate within about one
-!           step and closes a position offset with the time scale
-!           10**(lqg_delta/2) s (5.0 s for 1.4).
-!       automove = 1 is tuned (sigv2 = -10.8, delta = 1.4:  an offline
-!       replay of 22 supercell runs);  automove = 2, 3, 4 keep the r21.1
-!       values (sigv2 = -10.629, delta = 4.151, about 119 s) until tuned.
-!     - Time step:  A, B and both gains are rebuilt whenever dt changes
-!       (adapt_dt = 1).  The Kalman gain is for the time between
-!       observations:  dt (automove = 1, 2), or max(dt,obsint) (3, 4:  a
-!       constant tor_obsint = 0.5 s / hur_obsint = 60 s whenever dt is
-!       shorter, so the filter does not depend on dt at all).
-!     - The LQG state and arithmetic (X_kal, X_lqg, the gains, A, B) are
-!       double precision:  the frame position reaches hundreds of km, and in
-!       single precision its round-off (8 mm at 100 km) times the position
-!       gain (0.48 s-2 at dt = 0.4 s for lqg_delta = 1.4) is a frame
-!       acceleration noise of ~4e-3 m/s2, as large as the tuned mean
-!       acceleration.  umove,vmove remain single precision (the model's
-!       wind shift uses the rounded value, so ua+umove is unchanged).
-!     - The whole-domain work arrays are allocated once, on myid=0 only
-!       (they were automatic arrays, ~48 bytes per horizontal grid point on
-!       every process every step:  a stack overflow risk for large grids).
-!     - automove = 1:  no observation unless the unsmoothed UH in the search
-!       window reaches uh_obs_min (100 m2/s2);  the Kalman position starts
-!       at the domain centre (it started at x,y = 0).
-!     - automove = 3 (tornado) from the r21.1 lqgtor version (subroutine
-!       tornado_obs), quiet.  To make it affordable on fine grids:  an
-!       observation every tor_obsint = 0.5 s (the filter predicts in
-!       between), a coarse-to-fine search for the centre, and a
-!       500 m radius (was 2 km) for the azimuthal averages.
-!     - r22's own adaptive domain motion (do_adapt_move) and the separate
-!       surface translation speed (umovesfc,vmovesfc) have been removed:  the
-!       surface schemes use umove,vmove (ground-relative wind = ua+umove),
-!       and testcase = 17 moves like any other case (imove = 1 needs open
-!       boundaries in the direction of motion).  A translating ground under
-!       still air is the same as a uniform (balanced, lspgrad = 1) wind with
-!       umove,vmove equal to it.
-!     - automove = 4 (hurricane):  the tornado method (tornado_obs) with the
-!       radii of CM1's TC centre finder (getcenter in azimavg.F):  maximum
-!       radius of maximum wind hur_rcrit = 150 km, height hur_zcrit = 4 km,
-!       search radius hur_search = 30 km around the minimum surface
-!       pressure, and an observation every hur_obsint = 60 s.
-!
-!       *** UNTESTED.  The hurricane centering has not been run.  It very
-!       likely needs different tuning parameters than the supercell, QLCS,
-!       and tornado modes:  it uses lqg_sigv2(4) and lqg_delta(4), which
-!       are the untuned r21.1 values (a reaction time of a few minutes),
-!       while a hurricane centre found on a km-scale grid jumps by
-!       whole grid points;  the observation interval, search radius, and
-!       first guess (the raw lowest-level pressure minimum;  eyewall
-!       mesovortices may capture it in LES) are also untuned. ***
-!~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+!~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+! LQG storm-centering (automove).  With imove = 1 and automove = 1
+! (supercell), 2 (QLCS), 3 (tornado), or 4 (hurricane, untested), a Kalman
+! filter estimates the storm's position and motion, and a linear-quadratic
+! regulator (LQR) sets umove,vmove every time step to keep the storm near the
+! centre of the domain.  Settings (automove, lqg_sigv2, lqg_delta,
+! lqg_cp_frac, lqg_cp_floor):  README.namelist.  Search for "automove" to
+! find the hooks in the rest of the code.  Each step writes one row to
+! cm1out_lqg.csv (nothing is printed to the log).
+!~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 use, intrinsic :: iso_fortran_env, only: error_unit
 
@@ -347,8 +216,8 @@ CONTAINS
   !   2 = QLCS       (1D LQG, cold-pool edge tracking)
   !   3 = Tornado    (2D LQG, maximum azimuthally averaged tangential
   !                   velocity near the minimum surface pressure)
-  !   4 = Hurricane  (as 3, with TC-scale radii;  UNTESTED, see the notes
-  !                   at the top of this file)
+  !   4 = Hurricane  (as 3, with TC-scale radii;  UNTESTED:  it has not
+  !                   been run, and likely needs its own tuning)
 
   obsint = tor_obsint
   if( automove.eq.4 ) obsint = hur_obsint
@@ -371,7 +240,7 @@ CONTAINS
     X_LQR = 0.0
     X_LQR_1d = 0.0
 
-    ! tuning for this mode (namelist;  see the notes at the top)
+    ! tuning for this mode (namelist lqg_sigv2, lqg_delta)
     sigv = 10.0d0**dble(lqg_sigv2(automove))
 
     if( myid.eq.0 )then
@@ -1427,7 +1296,8 @@ call MPI_BCAST(Z_kalman_1d,1,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,mpierr)! send
   ! update, written by myid=0.  A new file (with a header) is started on a
   ! cold start (irst=0);  a restart (irst=1) appends to the file if it
   ! exists, so after restarting from an earlier time the file holds rows
-  ! from both runs for the overlapping steps (keep the last row per nstep).
+  ! from both runs for the overlapping steps (keep the last row per time).
+  ! The first column, the model time mtime (s), is the index.
   !
   ! For automove=2 (1D, x only) the x,u values are in the x,u columns and
   ! the y,v columns are 0.
@@ -1472,7 +1342,7 @@ call MPI_BCAST(Z_kalman_1d,1,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,mpierr)! send
       open(newunit=iu,file='cm1out_lqg.csv',status='old',position='append',action='write')
     else
       open(newunit=iu,file='cm1out_lqg.csv',status='replace',action='write')
-      hdr = 'nstep,time,dt,automove,obs_ok,obs_x,obs_y,obs_aux1,obs_aux2,obs_aux3'
+      hdr = 'time,nstep,dt,automove,obs_ok,obs_x,obs_y,obs_aux1,obs_aux2,obs_aux3'
       do i=1,4
         hdr = trim(hdr)//',xprior_'//sv(i)
       enddo
@@ -1497,9 +1367,9 @@ call MPI_BCAST(Z_kalman_1d,1,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,mpierr)! send
   endif
 
   ! (double precision quantities with 17 significant digits)
-  write(iu,'(i0,",",f0.4,",",es15.8,",",i0,",",es16.8e3,2(",",es25.16e3),3(",",es16.8e3),  &
+  write(iu,'(f0.6,",",i0,",",es15.8,",",i0,",",es16.8e3,2(",",es25.16e3),3(",",es16.8e3),  &
            & 8(",",es25.16e3),16(",",es16.8e3),16(",",es25.16e3),2(",",es16.8e3))')       &
-        nstep,mtime,dt,automove,obs_ok,zx,zy,aux1,aux2,aux3,                    &
+        mtime,nstep,dt,automove,obs_ok,zx,zy,aux1,aux2,aux3,                    &
         xprior(:,1),xkal(:,1),((pkal(i,j),j=1,4),i=1,4),                         &
         ((kkal(i,j),j=1,2),i=1,4),klqr_pos,klqr_vel,xlqr(:,1),ulqr_x,ulqr_y,    &
         umove,vmove
