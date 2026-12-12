@@ -51,6 +51,7 @@
       use module_mp_jensen_ishmael, only : jensen_ishmael_init
       use fsbm_cm1, only : fsbm_params_read,fsbm_init,sbm_hail,sbm_aerosol,sbm_aero_bdy_nl,nsbm_q,sbm_ibin1
       use sdm_cm1, only : sdm_params_read,sdm_cold,nsdm_q
+      use heatsrc_module, only : heat_params_read,heat_on
       use module_mp_nssl_2mom, only: nssl_2mom_init, rho_qr, cnor, rho_qs,        &
                         cnos, rho_qh, rho_qhl, cnoh, ccn, irenuc, infall, alphah, alphahl, &
                         imurain, icdx, icdxhl, dfrz, hldnmn, iferwisventr,        &
@@ -1040,9 +1041,27 @@
         ENDIF
       ENDIF
       !-----
-      ! iinit = 12 (updraft nudging) and 15 (low-level heating) only set a
-      ! forcing that continues in time (no initial perturbation):  keep them
-      IF( irst.eq.1 .and. iinit.ne.0 .and. iinit.ne.12 .and. iinit.ne.15 )THEN
+      ! iinit = 15 (low-level heating, Khain et al. 2004) is now a heat source
+      ! (&heat_params, heatsrc.F)
+      IF( iinit.eq.15 )THEN
+        if(myid.eq.0)then
+        print *
+        print *,'  iinit = 15 has been replaced by &heat_params (README.namelist):  for '
+        print *,'  the low-level heating of Khain et al. (2004) use iinit = 0 and '
+        print *,'    heat_amp(1) = 2.7777778e-3, heat_xc(1) = <centre>, heat_rad(1) = 5000.0, '
+        print *,'    heat_hshape(1) = 2, heat_vshape(1) = 2, heat_zc(1) = 500.0, heat_depth(1) = 500.0, '
+        print *,'    heat_t3(1) = 1200.0, heat_t4(1) = 1200.0 '
+        print *
+        endif
+#ifdef MPI
+        call MPI_BARRIER (MPI_COMM_WORLD,ierr)
+#endif
+        call stopcm1
+      ENDIF
+      !-----
+      ! iinit = 12 (updraft nudging) only sets a forcing that continues in
+      ! time (no initial perturbation):  keep it
+      IF( irst.eq.1 .and. iinit.ne.0 .and. iinit.ne.12 )THEN
         if(myid.eq.0)then
         print *,'  -------------------------------- '
         print *
@@ -6223,6 +6242,23 @@
       kedv = 1
 
       ntdiag   = 0
+      ! prescribed heat sources (&heat_params, toy.input;  heatsrc.F)
+      call heat_params_read
+      IF( heat_on .and. doazimavg .and. output_thbudget.eq.1 )THEN
+        ! azimavg.F does not average the heat-source tendency (td_heat)
+        if(myid.eq.0)then
+        print *
+        print *,'  The azimuthally averaged theta budget (doazimavg = .true. with output_thbudget = 1)'
+        print *,'  is not supported with heat sources (&heat_params, toy.input):  it does not'
+        print *,'  include the heating (td_heat).  Set doazimavg = .false. or output_thbudget = 0.'
+        print *
+        endif
+#ifdef MPI
+        call MPI_BARRIER (MPI_COMM_WORLD,ierr)
+#endif
+        call stopcm1
+      ENDIF
+
       td_hadv  = 0
       td_vadv  = 0
       td_hturb = 0
@@ -6234,6 +6270,7 @@
       td_mp    = 0
       td_rdamp = 0
       td_nudge = 0
+      td_heat  = 0
       td_rad   = 0
       td_div   = 0
       td_diss  = 0
@@ -6337,6 +6374,11 @@
         if( efall.eq.1 )then
           ntdiag = ntdiag + 1
           td_efall = ntdiag
+        endif
+
+        if( heat_on )then
+          ntdiag = ntdiag + 1
+          td_heat = ntdiag
         endif
 
         if( imoist.eq.1 .and. ptype.eq.5 )then
@@ -8084,6 +8126,7 @@
           if( td_pbl    .ge.1 ) write(outfile,*) '  td_pbl    = ',td_pbl
           if( td_lsw    .ge.1 ) write(outfile,*) '  td_lsw    = ',td_lsw
           if( td_efall  .ge.1 ) write(outfile,*) '  td_efall  = ',td_efall
+          if( td_heat   .ge.1 ) write(outfile,*) '  td_heat   = ',td_heat
           if( ptype.eq.5 )then
             if( ntdiag.ge.2 )     write(outfile,*)
             if( td_cond   .ge.1 ) write(outfile,*) '  td_cond   = ',td_cond

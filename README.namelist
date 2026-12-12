@@ -718,11 +718,10 @@
                                    11 = Skamarock-Klemp IG wave perturbation
                                    12 = updraft nudging (Naylor and Gilmore 2012)
                                    14 = Bryan-Rotunno cold pool in shear (BR14)
-                                   15 = low-level heating (Khain et al 2004;
-                                        the 2-D cumulonimbus of Shima et al
-                                        2020):  10 K/h for 20 min
-    (on a restart iinit is set to 0, except 12 and 15, whose forcing
-     continues in time)
+    (on a restart iinit is set to 0, except 12, whose forcing continues
+     in time.  Heat sources that switch on and off in time, such as the
+     low-level heating of Khain et al. 2004 (formerly iinit = 15), are set
+     with &heat_params, below.)
 
  irandp - Include random perturbations in the initial conditions?
                 0 = no
@@ -2928,6 +2927,67 @@
                                                    (default -12, -36)
   sdm_seed          -  changes every random number, e.g. for ensembles
                                                              (default 0)
+
+-------------------------------------------------------------------------
+
+  heat_params section:  prescribed heat sources and sinks  (src/heatsrc.F)
+
+  Up to 10 sources, each a potential-temperature tendency (K/s) with a
+  fixed shape, switched on and off in time, added to the tendencies that
+  are held fixed during the Runge-Kutta steps (solve1.F).  They force the
+  flow without responding to it (eg the "toy model" heat sources of
+  Markowski et al., or the low-level heating that starts convection in
+  Khain et al. 2004).  This is the "tendency nudging" of the CM1 r19.5
+  toy-model code (cm1-19.5-joda-tendnudge, toy.input below).  The group
+  is optional;  one value per source:
+
+  heat_amp(n)     -  amplitude (K/s);  negative = cooling;  0 = off
+                                                         (default 0)
+  heat_xc(n), heat_yc(n) - horizontal centre (m)         (default 0)
+  heat_zc(n)      -  vertical centre (m above ground)    (default 0)
+  heat_rad(n)     -  horizontal radius (m)
+  heat_depth(n)   -  vertical scale (m):  half-depth for heat_vshape = 1,
+                     e-folding depth for heat_vshape = 2
+  heat_t1(n) .. heat_t4(n) - times (s):  off before t1;  ramps linearly
+                     up to heat_amp at t2;  full until t3;  ramps down to
+                     zero at t4;  off from t4.  t1 = t2 or t3 = t4 switch
+                     on or off at once.                  (default 0)
+  heat_hshape(n)  -  1 = circular:  1 - r**2/rad**2, r the distance from
+                         (xc,yc)  (default)
+                     2 = line, uniform in y:  1 - (x-xc)**2/rad**2
+                     (zero outside)
+  heat_vshape(n)  -  1 = parabola:  1 - (z-zc)**2/depth**2, zero outside
+                         (default)
+                     2 = exponential:  exp( -(z/depth - zc/depth) ) at
+                         every level
+  heat_frame(n)   -  0 = fixed relative to the domain (moves with it when
+                         imove = 1)  (default)
+                     1 = fixed to the ground:  (xc,yc) are domain
+                         coordinates at the start of the run
+
+  z is the height above the ground.  The low-level heating of Khain et
+  al. (2004;  the 2-D cumulonimbus of Shima et al. 2020), 10 K/h for 20
+  min in a 10 km wide band (formerly iinit = 15):
+
+    heat_amp(1) = 2.7777778e-3, heat_xc(1) = <centre of the band>,
+    heat_rad(1) = 5000.0, heat_hshape(1) = 2, heat_vshape(1) = 2,
+    heat_zc(1) = 500.0, heat_depth(1) = 500.0, heat_t3(1) = 1200.0,
+    heat_t4(1) = 1200.0,
+
+  toy.input:  if the run directory has a file toy.input with a namelist
+  &toyparms (the format of the CM1 r19.5 "toy model" code:  sources warm,
+  warm0, warm1 and cold, each with amp, xc, yc, zc, rad, depth, time,
+  time2, time3, time4), its sources are added after the &heat_params
+  ones, as circular, parabolic, domain-relative sources.  Example:
+  tests/data_heat/toy.input.
+
+  With output_thbudget = 1 the heating is written as td_heat (K/s).  The
+  sources are listed in the run's output (cm1out log).
+
+  Not supported:  the azimuthally averaged theta budget (doazimavg =
+  .true. with output_thbudget = 1) does not include td_heat, so CM1 stops
+  with a message when heat sources are used with it.  Other azimuthal
+  averages are not affected.
 
 -------------------------------------------------------------------------
 

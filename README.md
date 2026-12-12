@@ -36,6 +36,7 @@ features have their own READMEs.
 | [Parcel vorticity budget and pressure decomposition](#parcel-vorticity-budget-and-pressure-decomposition) | `prcl_vortbud`, `prcl_pdcomp` | `README.namelist` (param13) | `tests/test_parcel_vb.py` | b3b6d1e |
 | [Fast spectral bin microphysics (FSBM-2)](#fast-spectral-bin-microphysics-fsbm-2) | `ptype = 60`, `&sbm_params` | `README.namelist` (sbm_params) | `tests/test_fsbm.py` | aec86fa |
 | [Super-droplet microphysics (SCALE-SDM)](#super-droplet-microphysics-scale-sdm) | `ptype = 70`, `&sdm_params` | `README.namelist` (sdm_params) | `tests/test_sdm.py` | 01ccee1 |
+| [Prescribed heat sources (tendency nudging)](#prescribed-heat-sources) | `&heat_params`, `toy.input` | `README.namelist` (heat_params) | `tests/test_heat.py` | — |
 
 **Reproducibility.** Every feature was tested to give bit-for-bit identical
 results across processor counts and across restarts (binary and netCDF
@@ -437,12 +438,12 @@ are bit-for-bit identical across restarts (both formats) and between 1 and
 
 **`iinit = 12` on restarts.** Stock CM1 sets `iinit = 0` on every restart.
 For updraft nudging (`iinit = 12`) this silently stopped the forcing, so a
-restarted run differed from an uninterrupted one. `iinit = 12` and the new
-`iinit = 15` are now kept on a restart.
+restarted run differed from an uninterrupted one. `iinit = 12` is now kept
+on a restart.
 
-**Comparison with SCALE-SDM.** `iinit = 15` adds the low-level heating of the
-2-D cumulonimbus in Shima et al. (2020, sect. 5; Khain et al. 2004): 10 K/h
-for 20 minutes. SCALE-SDM was built and run for that case, and CM1 was run
+**Comparison with SCALE-SDM.** A [heat source](#prescribed-heat-sources)
+gives the low-level heating of the 2-D cumulonimbus in Shima et al. (2020,
+sect. 5; Khain et al. 2004): 10 K/h for 20 minutes. SCALE-SDM was built and run for that case, and CM1 was run
 with the same grid (480 × 128, 125 m), the same super-droplet density,
 no subgrid turbulence and a w sponge above 15 km (`python test_sdm.py
 khain`). The two models have different dynamical cores, so this compares
@@ -471,3 +472,33 @@ core-hours in SCALE-SDM, whose 2-D domain is two cells deep in y.
 **Water conservation.** In the periodic 2-D test (`python test_sdm.py
 water`), total water changes by 3×10⁻³ in 30 minutes, about the same as
 Morrison (3.3×10⁻³) in the same setup.
+
+## Prescribed heat sources
+
+`&heat_params` adds up to 10 heat sources or sinks (`src/heatsrc.F`). Each
+is a θ tendency with a fixed shape, switched on and off in time, that forces
+the flow without responding to it. This is the "tendency nudging" of the
+CM1 r19.5 toy-model code (`cm1-19.5-joda-tendnudge`; Markowski, Flournoy
+and others), where the heating and cooling were added to the θ tendency in
+`solve.F` from `toy.input`. Here they are added to the same tendencies
+(`thten1`, held fixed during the Runge-Kutta steps, in `solve1.F`).
+
+- **Shape:** circular, or a line uniform in y, horizontally; a parabola, or
+  an exponential above the ground, vertically.
+- **Timing:** off, a linear ramp up, full strength, a linear ramp down, off
+  (`heat_t1` … `heat_t4`).
+- **Position:** fixed to the domain, or to the ground (`heat_frame = 1`),
+  which matters when the domain moves (`imove`, `automove`).
+- **Old setups:** a `toy.input` file in the run directory, with the
+  `&toyparms` group of the CM1 r19.5 "toy model" code (sources `warm`,
+  `warm0`, `warm1`, `cold`), is read as it is and added to the list.
+- **Output:** `td_heat` with `output_thbudget = 1`. The azimuthally
+  averaged θ budget (`doazimavg` with `output_thbudget = 1`) does not
+  include it, so CM1 stops with a message if heat sources are used with
+  it. Other azimuthal averages work as usual.
+
+This replaces `iinit = 15` (the Khain et al. 2004 low-level heating), which
+is now one `&heat_params` entry (see `README.namelist`); the replacement is
+bit-for-bit identical to the old option (`python test_heat.py khain`).
+Without heat sources, results are unchanged.
+
