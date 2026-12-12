@@ -477,11 +477,14 @@ Morrison (3.3×10⁻³) in the same setup.
 
 `&heat_params` adds up to 10 heat sources or sinks (`src/heatsrc.F`). Each
 is a θ tendency with a fixed shape, switched on and off in time, that forces
-the flow without responding to it. This is the "tendency nudging" of the
-CM1 r19.5 toy-model code (`cm1-19.5-joda-tendnudge`; Markowski, Flournoy
-and others), where the heating and cooling were added to the θ tendency in
-`solve.F` from `toy.input`. Here they are added to the same tendencies
-(`thten1`, held fixed during the Runge-Kutta steps, in `solve1.F`).
+the flow without responding to it: the "tendency nudging" of Flournoy and
+Rasmussen (2023). The heating is added to the θ tendencies that are held fixed during the
+Runge-Kutta steps (`thten1`, in `solve1.F`).
+
+Flournoy, M. D., and E. N. Rasmussen, 2023: The influence of convection
+initiation strength on subsequent simulated supercell evolution. *Mon.
+Wea. Rev.*, **151**, 2179–2203,
+[doi:10.1175/MWR-D-22-0069.1](https://doi.org/10.1175/MWR-D-22-0069.1).
 
 - **Shape:** circular, or a line uniform in y, horizontally; a parabola, or
   an exponential above the ground, vertically.
@@ -490,7 +493,7 @@ and others), where the heating and cooling were added to the θ tendency in
 - **Position:** fixed to the domain, or to the ground (`heat_frame = 1`),
   which matters when the domain moves (`imove`, `automove`).
 - **Old setups:** a `toy.input` file in the run directory, with the
-  `&toyparms` group of the CM1 r19.5 "toy model" code (sources `warm`,
+  `&toyparms` group of the earlier CM1 r19.5 code (sources `warm`,
   `warm0`, `warm1`, `cold`), is read as it is and added to the list.
 - **Output:** `td_heat` with `output_thbudget = 1`. The azimuthally
   averaged θ budget (`doazimavg` with `output_thbudget = 1`) does not

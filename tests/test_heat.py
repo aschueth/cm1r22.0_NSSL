@@ -9,7 +9,7 @@ cases:
            as a heat source:  bit-identical to iinit = 15 in a build before
            heatsrc.F (give that build's cm1.exe;  the 2-D case of
            test_sdm.py khain with Morrison microphysics, 25 min)
-    toy    data_heat/toy.input (CM1 r19.5 "toy model" sources) on the
+    toy    data_heat/toy.input (&toyparms format of the r19.5 code) on the
            default supercell:  td_heat matches the prescribed shape and ramp;
            the same sources in &heat_params give an identical run;  a
            restart (netcdf) reproduces the full run
