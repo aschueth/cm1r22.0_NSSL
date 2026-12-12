@@ -204,6 +204,7 @@ SRC   = constants.F \
 	module_mp_fast_sbm.F \
 	mp_fsbm.F \
 	mp_sdm.F \
+	heatsrc.F \
 	module_libmassv.F \
 	sf_sfclayrev.F \
 	cu_ntiedtke.F \
@@ -243,7 +244,7 @@ anelp.o: constants.o input.o misclibs.o bc.o poiss.o comm.o
 azimavg.o: input.o constants.o cm1libs.o writeout_nc.o comm.o bc.o
 base.o: constants.o input.o bc.o comm.o goddard.o cm1libs.o getcape.o autotrans.o
 bc.o: constants.o input.o
-cm1.o: constants.o input.o param.o base.o init3d.o misclibs.o solve1.o solve2.o solve3.o pdcomp.o diff2.o turb.o statpack.o writeout.o restart_write.o restart_read.o radiation_driver.o radtrns3d.o domaindiag.o azimavg.o hifrq.o parcel.o init_physics.o init_surface.o mp_driver.o ib_module.o eddy_recycle.o lsnudge.o nest.o extdata.o autotrans.o tornado.o tor_recycle.o tlm.o ib7.o
+cm1.o: constants.o input.o param.o base.o init3d.o misclibs.o solve1.o solve2.o solve3.o pdcomp.o diff2.o turb.o statpack.o writeout.o restart_write.o restart_read.o radiation_driver.o radtrns3d.o domaindiag.o azimavg.o hifrq.o parcel.o init_physics.o init_surface.o mp_driver.o ib_module.o eddy_recycle.o lsnudge.o nest.o extdata.o autotrans.o tornado.o tor_recycle.o tlm.o ib7.o heatsrc.o
 cm1libs.o: input.o constants.o
 comm.o: input.o bc.o
 diff2.o: input.o
@@ -279,7 +280,7 @@ module_sf_myjsfc.o: module_ra_etc.o
 morrison.o: input.o constants.o
 module_mp_jensen_ishmael.o: input.o module_ra_etc.o
 mp_driver.o: constants.o input.o misclibs.o kessler.o goddard.o thompson.o lfoice.o morrison.o module_mp_nssl_2mom.o module_mp_p3.o module_mp_jensen_ishmael.o mmm_physics_wrapper.o mp_wsm6.o mp_fsbm.o mp_sdm.o
-param.o: constants.o input.o init_terrain.o bc.o comm.o thompson.o morrison.o module_mp_nssl_2mom.o goddard.o lfoice.o module_mp_p3.o module_mp_jensen_ishmael.o ib_module.o eddy_recycle.o lsnudge.o mp_wsm6.o ccpp_kind_types.o zarr_output.o tornado.o tlm.o ib7.o mp_fsbm.o mp_sdm.o
+param.o: constants.o input.o init_terrain.o bc.o comm.o thompson.o morrison.o module_mp_nssl_2mom.o goddard.o lfoice.o module_mp_p3.o module_mp_jensen_ishmael.o ib_module.o eddy_recycle.o lsnudge.o mp_wsm6.o ccpp_kind_types.o zarr_output.o tornado.o tlm.o ib7.o mp_fsbm.o mp_sdm.o heatsrc.o
 parcel.o: constants.o input.o cm1libs.o bc.o comm.o writeout_nc.o
 pdef.o: input.o bc.o comm.o
 pdcomp.o: constants.o input.o poiss.o ib_module.o
@@ -298,7 +299,7 @@ restart_nc.o:
 restart_write.o: input.o writeout_nc.o lsnudge.o restart_nc.o autotrans.o tlm.o mp_fsbm.o mp_sdm.o
 restart_read.o: input.o writeout_nc.o lsnudge.o goddard.o lfoice.o bc.o comm.o restart_nc.o autotrans.o tlm.o mp_fsbm.o mp_sdm.o
 sfcphys.o: constants.o input.o cm1libs.o
-solve1.o: constants.o input.o bc.o diff2.o turbtend.o testcase_simple_phys.o eddy_recycle.o lsnudge.o nest.o tornado.o tor_recycle.o ib7.o
+solve1.o: constants.o input.o bc.o diff2.o turbtend.o testcase_simple_phys.o eddy_recycle.o lsnudge.o nest.o tornado.o tor_recycle.o ib7.o heatsrc.o
 solve2.o: constants.o input.o bc.o comm.o adv.o sound.o sounde.o soundns.o soundcb.o anelp.o misclibs.o module_mp_nssl_2mom.o ib_module.o nest.o tornado.o tlm.o ib7.o
 solve3.o: constants.o input.o bc.o comm.o adv_routines.o misclibs.o parcel.o lsnudge.o eddy_recycle.o nest.o tornado.o
 sorad3d.o: radlib3d.o
@@ -328,3 +329,4 @@ module_mp_SBM_polar_radar.o:
 module_mp_fast_sbm.o: module_mp_SBM_polar_radar.o sbm_wrf_compat.o module_ra_etc.o
 mp_fsbm.o: input.o constants.o comm.o module_mp_fast_sbm.o
 mp_sdm.o: input.o constants.o comm.o
+heatsrc.o: input.o

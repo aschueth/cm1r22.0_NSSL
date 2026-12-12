@@ -54,6 +54,7 @@
       use tor_recycle_module, only : tor_recy_init,tor_recy_write
       use tlm_module, only : dotlm,tlm_init,tlm_start,tlm_prepare
       use ib7_module, only : ib7_setup,ib7_update,ib7_damage,ib7_rst_write
+      use heatsrc_module, only : heat_locx,heat_locy
       use ib_module, only : ibib,ieib,jbib,jeib,kbib,keib,kmaxib, &
                             ib_flx_init,init_immersed_boundaries
       use eddy_recycle, only : irecywe,irecysn,jrecywe,jrecysn,krecy,nrecy,do_recycle
@@ -3686,6 +3687,10 @@
         ! masks at the middle of this step
         if( do_ib .and. ib_init.eq.7 ) call ib7_damage(ua,va,xh,yh,xf,yf,sigma,domainlocx,domainlocy,dt,mtime)
         if( do_ib .and. ib_init.eq.7 ) call ib7_update(xh,yh,xf,yf,sigma,sigmaf,domainlocx,domainlocy,dt)
+
+        ! position of the domain, for ground-relative heat sources (heatsrc.F)
+        heat_locx = domainlocx
+        heat_locy = domainlocy
 
         ! solve1: pre-RK terms
         ! (tendencies held fixed during Runge-Kutta integration and acoustic sub-stepping)

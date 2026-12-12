@@ -140,7 +140,7 @@
               td_hadv,td_vadv,td_hturb,td_vturb,td_mp,td_rdamp,               &
               td_rad,td_div,td_diss,td_pbl,td_lsw,td_efall,                   &
               td_cond,td_evac,td_evar,td_dep,td_subl,td_melt,td_frz,          &
-              td_nudge,                                                       &
+              td_nudge,td_heat,                                               &
               qd_hadv,qd_vadv,qd_hturb,qd_vturb,qd_mp,qd_pbl,qd_lsw,          &
               qd_cond,qd_evac,qd_evar,qd_dep,qd_subl,qd_nudge,                &
               qd_qcsed,qd_qised,qd_qssed,qd_qrsed,qd_qgsed,                   &
@@ -225,7 +225,6 @@
            tsk0,tmn0,xland0,oml_hml0,oml_gamma,                               &
            dmax,zdeep,lamx,lamy,xcent,ycent,aconv,convtime,                   &
            xc_uforce,xr_uforce,zr_uforce,alpha_uforce,t1_uforce,t2_uforce,    &
-           heat_time,heat_rate,heat_cx,heat_wx,                               &
            xc_wnudge,xr_wnudge,zr_wnudge,alpha_wnudge,t1_wnudge,t2_wnudge,    &
            yc_wnudge,yr_wnudge,zc_wnudge,wmax_wnudge,                         &
            rxrwnudge,ryrwnudge,rzrwnudge,                                     &

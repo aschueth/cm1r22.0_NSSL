@@ -1,5 +1,5 @@
 """SCALE-SDM (Shima et al. 2020 mixed-phase, Khain04 2-D cumulonimbus) vs the
-CM1 port (ptype = 70, same case:  iinit = 15).  Same measures for both.
+CM1 port (ptype = 70, same case:  the low-level heating as a heat source).  Same measures for both.
 
   SCALE_RUN=<SCALE-SDM run dir> CM1_RUN=<tests/runs/sdm_khain> python cmp_khain.py
 """

@@ -6088,6 +6088,27 @@
     endif
   ENDIF
 
+  IF( output_thbudget.eq.1 )THEN
+    if( td_heat.ge.1 )then
+      n_out = n_out + 1
+      name_output(n_out) = 'td_heat'
+      desc_output(n_out) = 'temp. tendency: prescribed heat sources'
+      unit_output(n_out) = 'K/s'
+      grid_output(n_out) = 's'     ! s=scalar pts (3d) ; u=u pts (3d) ; v=v pts (3d) ; w=w pts (3d) ; 2=2d scalar pts
+
+          !$omp parallel do default(shared)  &
+          !$omp private(i,j,k)
+          do k=1,maxk
+          do j=1,nj
+          do i=1,ni
+            dum1(i,j,k) = tdiag(i,j,k,td_heat)
+          enddo
+          enddo
+          enddo
+        call   writes(dum1,fnum,srec,nwrite,nloop,dat1,dat2,dat3,reqt,myi1p,myi2p,myj1p,myj2p,ncid,time_index,name_output(n_out),levs_output(n_out),sigma,zs,zh,dum9)
+    endif
+  ENDIF
+
   !.............................................
 
     IF( output_fallvel.eq.1 )THEN

@@ -7204,6 +7204,20 @@
 
       !c-c-c-c-c-c-c-c-c-c
 
+      if( td_heat.ge.1 )then
+
+        nvar = nvar+1
+        varname(nvar) = 'td_heat'
+        vardesc(nvar) = 'temp. tendency: prescribed heat sources'
+        varunit(nvar) = 'K/s'
+
+        call getavg3d(tdiag(ibdt,jbdt,kbdt,td_heat),savg)
+        call write3d(savg,trecs,trecw,vargrid,nvar,varname,vardesc,varunit)
+
+      endif
+
+      !c-c-c-c-c-c-c-c-c-c
+
       IF( testcase.ge.1 )THEN
 
         nvar = nvar+1

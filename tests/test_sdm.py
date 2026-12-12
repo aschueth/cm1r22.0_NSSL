@@ -20,7 +20,8 @@ started by CM1's updraft nudging (iinit = 12).
   schemes  the same case with NSSL 3-moment (ptype = 27) and FSBM-2 (60),
            for comparison
   khain    the 2-D cumulonimbus of Shima et al. (2020) / SCALE-SDM's test
-           case (iinit = 15), for comparison with SCALE-SDM
+           case (low-level heating, &heat_params), for comparison with
+           SCALE-SDM
 """
 import os, sys
 import numpy as np
@@ -39,24 +40,30 @@ S2 = dict(ptype=70, nx=192, ny=1, nz=64, dx=125.0, dy=125.0, dz=125.0, ztop=8000
           dtl=0.5, timax=900.0, tapfrq=300.0, statfrq=60.0, output_format=2, isnd=7,
           imove=0, wbc=1, ebc=1, sbc=1, nbc=1, sfcmodel=0, isfcflx=0, iinit=12)
 SDM = dict(sdm_inisdnc=8.0, sdm_sdnmlvol=1953125.0)
+# low-level heating of Khain et al. (2004), for the 60 km wide domain
+# (x from -30 to 30 km):  &heat_params
+KHAIN_HEAT = dict(heat_amp="2.7777778e-3", heat_xc=-25000.0, heat_rad=5000.0, heat_hshape=2,
+                  heat_vshape=2, heat_zc=500.0, heat_depth=500.0, heat_t3=1200.0, heat_t4=1200.0)
 
 
-def nml(tag, extra):
-    """namelist with an &sdm_params group"""
+def nml(tag, extra, heat=None):
+    """namelist with an &sdm_params group (and &heat_params)"""
     p = os.path.join(RUNS, "namelist.sdm_%s" % tag)
     os.makedirs(RUNS, exist_ok=True)
     text = open(os.path.join(RUN, "namelist.input")).read()
     text += "\n &sdm_params\n" + "".join(" %s = %s,\n" % kv for kv in extra.items()) + " /\n"
+    if heat:
+        text += "\n &heat_params\n" + "".join(" %s = %s,\n" % kv for kv in heat.items()) + " /\n"
     open(p, "w").write(text)
     return p
 
 
-def go(name, s, np_=1, restart_from=None, sdm=None):
+def go(name, s, np_=1, restart_from=None, sdm=None, heat=None):
     exe = MPI if np_ > 1 else SER
     if np_ > 1:
         os.environ["OMPI_MCA_rmaps_base_oversubscribe"] = "1"
     return run(name, exe, s, np=np_, restart_from=restart_from,
-               namelist=nml(name, dict(SDM, **(sdm or {}))), timeout=6 * 3600,
+               namelist=nml(name, dict(SDM, **(sdm or {})), heat), timeout=6 * 3600,
                copy_files=[SND])
 
 
@@ -154,11 +161,13 @@ def t_off():
 
 def t_khain():
     # the 2-D cumulonimbus of Shima et al. (2020, sect. 5), as in SCALE-SDM's
-    # test case:  60 km x 16 km, 125 m, low-level heating (iinit = 15),
-    # no turbulence scheme, w sponge above 15 km (tau = 10 s), 90 min
+    # test case:  60 km x 16 km, 125 m, low-level heating (Khain et al.
+    # 2004:  10 K/h for 20 min, 10 km wide, 5 km from the west edge;
+    # &heat_params), no turbulence scheme, w sponge above 15 km (tau = 10 s),
+    # 90 min
     s = dict(S2, nx=480, nz=128, ztop=16000.0, zd=15000.0, rdalpha=0.1, dtl=0.4,
-             timax=5400.0, tapfrq=60.0, statfrq=60.0, iinit=15, cm1setup=0, sgsmodel=0)
-    go("sdm_khain", s, sdm=dict(sdm_fctr2multi=3.0, sdm_zupper=15500.0))
+             timax=5400.0, tapfrq=60.0, statfrq=60.0, iinit=0, cm1setup=0, sgsmodel=0)
+    go("sdm_khain", s, sdm=dict(sdm_fctr2multi=3.0, sdm_zupper=15500.0), heat=KHAIN_HEAT)
 
 
 def t_stretch():
