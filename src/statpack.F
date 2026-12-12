@@ -605,8 +605,9 @@
       endif
       ENDIF
 
-  ! LQG storm-centering state (autotrans.F)
-  IF((automove.ne.0) .and. (myid.eq.0))then
+  ! LQG storm-centering state (autotrans.F):  netcdf stats only (not GrADS);
+  ! no printout (each step is in cm1out_lqg.csv)
+  IF((automove.ne.0) .and. (myid.eq.0) .and. (output_format.eq.2))then
     nstat = nstat + 1
     rstat(nstat) = X_kal(1,1)
 
@@ -619,7 +620,6 @@
     nstat = nstat + 1
     rstat(nstat) = X_kal(4,1)
 
-    write(6,101) 'X_kal', X_kal(1,1), X_kal(2,1), X_kal(3,1), X_kal(4,1)
 
     nstat = nstat + 1
     rstat(nstat) = P_kal(1,1)
@@ -669,10 +669,6 @@
     nstat = nstat + 1
     rstat(nstat) = P_kal(4,4)
 
-    write(6,101) 'P_kal', P_kal(1,1), P_kal(1,2), P_kal(1,3), P_kal(1,4)
-    write(6,101) '     ', P_kal(2,1), P_kal(2,2), P_kal(2,3), P_kal(2,4)
-    write(6,101) '     ', P_kal(3,1), P_kal(3,2), P_kal(3,3), P_kal(3,4)
-    write(6,101) '     ', P_kal(4,1), P_kal(4,2), P_kal(4,3), P_kal(4,4)
 
     nstat = nstat + 1
     rstat(nstat) = X_lqg(1,1)
@@ -686,9 +682,7 @@
     nstat = nstat + 1
     rstat(nstat) = X_lqg(4,1)
 
-    write(6,101) 'X_lqg', X_lqg(1,1), X_lqg(2,1), X_lqg(3,1), X_lqg(4,1)
 
-101 format(a5,' : ',4(f24.12,1x))
 
   ENDIF
 
@@ -1552,8 +1546,8 @@
       enddo
     endif
 
-    ! LQG storm-centering state (autotrans.F)
-    if(automove.ne.0)then
+    ! LQG storm-centering state (autotrans.F):  netcdf stats only
+    if(automove.ne.0 .and. output_format.eq.2)then
       stat_out = stat_out+1
       name_stat(stat_out) = 'X_kal11'
       desc_stat(stat_out) = 'Kalman filter object estimated x location'

@@ -828,9 +828,9 @@
             Requires imove = 1.  With nest_read or ext_read the domain
             moves over the parent (or external) data as a moving nest
             (README.nest, README.extdata:  set ext_margin).  The filter
-            state (X_kal, P_kal, X_lqg) is written to the stats file,
-            netcdf output, and restart files, so a restart continues the
-            tracking.
+            state (X_kal, P_kal, X_lqg) is written to netcdf output and
+            netcdf stats files (not to GrADS output, and not to the log),
+            and to the restart files, so a restart continues the tracking.
 
  lqg_sigv2 - LQG tuning (automove), four REAL values, one per automove
              mode (1, 2, 3, 4):  log10 of the Kalman filter's acceleration
