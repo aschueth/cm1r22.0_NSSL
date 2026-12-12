@@ -335,6 +335,7 @@ CONTAINS
 
         !-- Initial state estimate -------------------------------------------
         X_kalman_1d      = 0.0
+        X_kalman_1d(1,1) = xdc
         X_kalman_1d(2,1) = umove
 
         !======================================================================
@@ -541,6 +542,11 @@ call MPI_BCAST(Z_kalman,2,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,mpierr)! send ob
 
       !positional and velocity error between the reference frame and the state estimation
       E_LQR = X_LQR - X_kalman
+      ! the target is the storm at the centre of the domain (xdc,ydc;  not 0
+      ! with iorigin = 1):  X_LQR, the domain's displacement, follows the
+      ! storm position relative to the centre
+      E_LQR(1,1) = E_LQR(1,1) + xdc
+      E_LQR(2,1) = E_LQR(2,1) + ydc
 
       !acceleration calculated by the LQR controller needed to optimally reduce the error e
       U_LQR = matmul(-K_LQR,E_LQR)
@@ -669,6 +675,8 @@ call MPI_BCAST(Z_kalman_1d,1,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,mpierr)! send
       ! End of Kalman filter calculations
 
       E_LQR_1d = X_LQR_1d - X_kalman_1d
+      ! (relative to the centre of the domain, as for the 2D controller)
+      E_LQR_1d(1,1) = E_LQR_1d(1,1) + xdc
 
       U_LQR_1d = matmul(-K_LQR_1d,E_LQR_1d)
 

@@ -35,8 +35,8 @@
 !    z is the height above the ground (zh - zs).
 !
 !  The file toy.input, if it is in the run directory, is read too:  its
-!  namelist &toyparms (the "toy model" heat sources of Markowski et al.,
-!  as in the CM1 r19.5 version this comes from:  warm, warm0, warm1,
+!  namelist &toyparms (the heat sources of Flournoy and Rasmussen 2023,
+!  MWR 151, 2179-2203, in the format of the CM1 r19.5 code:  warm, warm0, warm1,
 !  cold, each with amp, xc, yc, zc, rad, depth, time, time2, time3,
 !  time4) is added as circular/parabolic, domain-relative sources after
 !  the &heat_params ones.
