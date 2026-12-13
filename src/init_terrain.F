@@ -19,6 +19,7 @@
       use constants
       use bc_module
       use adv_routines , only : zsgrad
+      use ext_module , only : ext_terrain_init
       use comm_module
 #ifdef MPI
       use mpi
@@ -65,7 +66,13 @@
 !  itern = 1
 !  bell-shaped  (eg, Durran and Klemp, 1983, MWR, pg 2341)
 
-        IF(itern.eq.1)THEN
+        IF( ext_read.eq.1 .and. ext_terrain.eq.1 )THEN
+
+          ! terrain of the external model (ext_read = 1, ext_terrain = 1;
+          ! extdata.F), relative to its lowest point near the domain
+          call ext_terrain_init(xh,yh,zs)
+
+        ELSEIF(itern.eq.1)THEN
 
           hh =      400.0              ! max. height (m)
           aa =     1000.0              ! half width (m)

@@ -2553,6 +2553,14 @@
                   Needed with automove (eg 100000.0); the run stops if
                   the domain leaves the data.  Default 0.
 
+  ext_terrain  -  0 = (default) the external terrain is flattened below
+                      ext_zflat;  CM1 runs over flat ground
+                      (terrain_flag = .false.)
+                  1 = the external terrain is CM1's terrain
+                      (terrain_flag = .true.), on terrain-following levels;
+                      a fixed domain only (no imove/automove), no
+                      nest_write.  See README.extdata.
+
   The domain is centred at (ctrlat, ctrlon), with x and y along the
   external grid.  The model date and time are set to the first external
   time, and (with icor=1) fcor = 2*Omega*sin(ctrlat).

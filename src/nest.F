@@ -93,6 +93,10 @@
   integer, allocatable, dimension(:) :: ixs,ixu,jys,jyv,kzs,kzw
   real,    allocatable, dimension(:) :: wxs,wxu,wys,wyv,wzs,wzw,dth,dpi
   integer :: ixbw(1),ixbe(1),jybs(1),jybn(1)
+  ! cm1ext.nc with ext_terrain = 1:  sigma levels and full theta, pi (the
+  ! base state of each column, th0n and pi0n, is subtracted)
+  logical :: nterr = .false.
+  real, allocatable, dimension(:,:,:) :: th0n,pi0n
   real    :: wxbw(1),wxbe(1),wybs(1),wybn(1)
   integer, dimension(nslot) :: srec
   double precision, dimension(nslot) :: stim
@@ -667,7 +671,7 @@
 !  Nest:  read the file header, set up interpolation and relaxation
 !-----------------------------------------------------------------------
 
-      subroutine nest_read_init(dt,xh,xf,yh,yf,xfref,yfref,zh,zf,th0,pi0,qname)
+      subroutine nest_read_init(dt,xh,xf,yh,yf,xfref,yfref,zh,zf,th0,pi0,qname,sigma,sigmaf)
 
       real, intent(in) :: dt
       real, intent(in), dimension(ib:ie) :: xh
@@ -679,8 +683,10 @@
       real, intent(in), dimension(ib:ie,jb:je,kb:ke) :: zh,th0,pi0
       real, intent(in), dimension(ib:ie,jb:je,kb:ke+1) :: zf
       character(len=3), intent(in), dimension(maxq) :: qname
+      real, intent(in), dimension(kb:ke) :: sigma
+      real, intent(in), dimension(kb:ke+1) :: sigmaf
 
-      integer :: i,j,k,n,ncid,vid,gi,gj,nr,kn
+      integer :: i,j,k,n,ncid,vid,gi,gj,nr,kn,iterr
       real :: pzt,distx,disty,maxdth,maxdpi,zr,thr,pir,wn,pdxm
       real, dimension(nk) :: zcol
       logical :: ok,ok2
@@ -727,6 +733,9 @@
         ! parent automove (files from older versions:  none)
         if( nf90_get_att(ncid,nf90_global,'automove',pauto).ne.nf90_noerr ) pauto = 0
         call ncchk( nf90_get_att(ncid,nf90_global,'ztop',pzt) )
+        ! cm1ext.nc on terrain-following levels (ext_terrain = 1)
+        if( nf90_get_att(ncid,nf90_global,'ext_terrain',iterr).ne.nf90_noerr ) iterr = 0
+        nterr = ( iterr.eq.1 )
         if( imoist.eq.1 )then
           do n=1,numq
             qhas(n) = ( nf90_inq_varid(ncid,'q_'//trim(qname(n)),vid).eq.nf90_noerr )
@@ -748,6 +757,7 @@
       call MPI_BCAST(pvm  ,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(pauto,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(pzt  ,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(nterr,1,MPI_LOGICAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(qhas ,max(1,numq),MPI_LOGICAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(tkehas,1,MPI_LOGICAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(ppxhas,1,MPI_LOGICAL,0,MPI_COMM_WORLD,ierr)
@@ -798,6 +808,11 @@
       ! from the parent's, or either one uses automove
       nest_moving = ( automove.ne.0 .or. pauto.ne.0 .or. pmotvar .or.      &
                       abs(pum-umove).gt.1.0e-4 .or. abs(pvm-vmove).gt.1.0e-4 )
+      if( nterr .neqv. (ext_read.eq.1 .and. ext_terrain.eq.1) )then
+        if(myid.eq.0) print *,'  nest_read:  ',trim(nestrfile),' was written with ext_terrain = 1:  ',nterr,  &
+                              ',  but this run has terrain from the external data:  ',(ext_read.eq.1 .and. ext_terrain.eq.1)
+        call stopcm1
+      endif
       if( maxz.gt.pzt+1.0e-3*max(1.0,pzt) )then
         if(myid.eq.0) print *,'  nest_read:  nest top (',maxz,') is above the parent top (',pzt,')'
         call stopcm1
@@ -863,6 +878,30 @@
       if( pnrec.ge.2 ) pmg = 4 + min( 20 , ceiling( 10.0*real(ptime(2)-ptime(1))/pdxm ) )
 
       ! vertical (clamped at the ends):
+    IF( nterr )THEN
+      ! the same terrain-following levels:  the parent data at each
+      ! level are full theta, pi;  the base state of each column is
+      ! subtracted from them (load_rec, reinterp)
+      do k=1,nk
+        call findw(pnz,pzh,dble(sigma(k)),kzs(k),wzs(k),ok)
+      enddo
+      do k=1,nk+1
+        call findw(pnz+1,pzf,dble(sigmaf(k)),kzw(k),wzw(k),ok)
+      enddo
+      allocate( th0n(ib:ie,jb:je,nk), pi0n(ib:ie,jb:je,nk) )
+      do k=1,nk
+      do j=jb,je
+      do i=ib,ie
+        th0n(i,j,k) = th0(i,j,k)
+        pi0n(i,j,k) = pi0(i,j,k)
+      enddo
+      enddo
+      enddo
+      dth = 0.0
+      dpi = 0.0
+      maxdth = 0.0
+      maxdpi = 0.0
+    ELSE
       do k=1,nk
         call findw(pnz,pzh,dble(zh(1,1,k)),kzs(k),wzs(k),ok)
       enddo
@@ -897,6 +936,7 @@
         maxdth = max(maxdth,abs(dth(k)))
         maxdpi = max(maxdpi,abs(dpi(k)))
       enddo
+    ENDIF
 
       !---------------------------------------------
       ! relaxation shapes:  1 at the boundary, 0 at nest_nrelax cells
@@ -933,6 +973,15 @@
       do k=1,nk+1
         shzw(k) = zramp( zf(1,1,k) )
       enddo
+      if( nterr )then
+        ! (height above the ground where zs = 0)
+        do k=1,nk
+          shz(k) = zramp( sigma(k) )
+        enddo
+        do k=1,nk+1
+          shzw(k) = zramp( sigmaf(k) )
+        enddo
+      endif
 
       !---------------------------------------------
       ! storage for parent records on the nest grid
@@ -968,7 +1017,11 @@
         endif
         if( sfc_shift ) print *,'    surface fields follow the ground by whole-cell shifts (sfc_shift) '
         if( nest_znudge.gt.0.0 ) print *,'    nudging above z = ',nest_znudge,' (ramp ',nest_dznudge,' m), nest_tautop = ',nest_tautop
-        print *,'    max base-state difference (parent - nest):  th0 = ',maxdth,'  pi0 = ',maxdpi
+        if( nterr )then
+          print *,'    terrain-following levels (ext_terrain = 1):  full theta, pi minus the base state of each column'
+        else
+          print *,'    max base-state difference (parent - nest):  th0 = ',maxdth,'  pi0 = ',maxdpi
+        endif
         if( imoist.eq.1 )then
           do n=1,numq
             if( .not. qhas(n) ) print *,'    note:  ',qname(n),' is not in the parent data (open-boundary treatment) '
@@ -1344,6 +1397,7 @@
       endif
       call interpr(g%t,g%i1,g%i2,g%j1,g%j2,pnz,bt(ib,jb,1,s),ib,ie,jb,je,nk,ixs,wxs,jys,wys,kzs,wzs,dth)
       call interpr(g%p,g%i1,g%i2,g%j1,g%j2,pnz,bp(ib,jb,1,s),ib,ie,jb,je,nk,ixs,wxs,jys,wys,kzs,wzs,dpi)
+      if( nterr ) call sub_base(s)
       do n=1,numq
         if( qhas(n) )then
           call interpr(g%q(:,:,:,n),g%i1,g%i2,g%j1,g%j2,pnz,bq(ib,jb,1,n,s),ib,ie,jb,je,nk,ixs,wxs,jys,wys,kzs,wzs,zero)
@@ -1357,6 +1411,22 @@
       call interpr(rgn(s)%v,rgn(s)%i1,rgn(s)%i2,rgn(s)%j1,rgn(s)%j2+1,pnz,bnn(ib,1,s),ib,ie,1,1,nk,ixs,wxs,jybn,wybn,kzs,wzs,addv)
 
       end subroutine reinterp
+
+!-----------------------------------------------------------------------
+!  ext_terrain = 1:  theta', pi' of slot s from the full fields
+
+      subroutine sub_base(s)
+      integer, intent(in) :: s
+      integer :: i,j,k
+      do k=1,nk
+      do j=jb,je
+      do i=ib,ie
+        bt(i,j,k,s) = bt(i,j,k,s) - th0n(i,j,k)
+        bp(i,j,k,s) = bp(i,j,k,s) - pi0n(i,j,k)
+      enddo
+      enddo
+      enddo
+      end subroutine sub_base
 
 !-----------------------------------------------------------------------
 !  As interp3, from a stored region a(ia1:ia2,ja1:ja2,n3) (parent indices)
@@ -1549,6 +1619,7 @@
       call interp3(buf,pnx,pny,pnz,bt(ib,jb,1,s),ib,ie,jb,je,nk,ixs,wxs,jys,wys,kzs,wzs,dth)
       call rdbuf(ncid,'pi',r,buf)
       call interp3(buf,pnx,pny,pnz,bp(ib,jb,1,s),ib,ie,jb,je,nk,ixs,wxs,jys,wys,kzs,wzs,dpi)
+      if( nterr ) call sub_base(s)
       do n=1,numq
         if( qhas(n) )then
           call rdbuf(ncid,'q_'//trim(qnm(n)),r,buf)
@@ -2057,8 +2128,11 @@
 
         subroutine blk(i1,i2,j1,j2)
         integer, intent(in) :: i1,i2,j1,j2
-        integer :: i,j,k
-        do k=1,nk+1
+        integer :: i,j,k,k1
+        ! with terrain, w at the ground is CM1's (bcwsfc)
+        k1 = 1
+        if( nterr .and. ivar.eq.nv_w ) k1 = 2
+        do k=k1,nk+1
         do j=j1,j2
         do i=i1,i2
           if( chk )then

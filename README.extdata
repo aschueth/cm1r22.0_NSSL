@@ -48,6 +48,7 @@ Steps:
        ext_zflat = 5000.0,
        ext_mavail = 2,                    ! mavail from the external fluxes
        ext_margin = 0.0,                  ! extra data around a moving domain (m)
+       ext_terrain = 0,                   ! 1:  the external terrain (below)
      /
 
    The run starts at the first file's time (year ... second are set from
@@ -85,7 +86,8 @@ What it does:
   Vertical velocity is relative to the surfaces Z = const,
   w - (u dZ/dx + v dZ/dy), so it is zero at the (flat) ground.
   Slope-driven flows (eg upslope flow, part of the low-level jet) are not
-  represented; the method is meant for gentle terrain.
+  represented; the method is meant for gentle terrain.  For real terrain,
+  see ext_terrain = 1 (below).
 
   Base state:  the domain mean of the first time, written to
   input_sounding_ext and read as with isnd = 7.  Perturbations are
@@ -153,10 +155,51 @@ What it does:
   --soil-every-hour; WRF:  every time).
 
 -------------------------------------------------------------------------
+Terrain (ext_terrain = 1, with terrain_flag = .true. in &param1):
+
+  CM1's terrain is the external terrain, interpolated bilinearly to the
+  CM1 grid (instead of itern in init_terrain.F), on CM1's terrain-following
+  levels (README.terrain).  Heights are relative to a datum, the lowest
+  external terrain in the window read (zdatum in cm1ext.nc, m MSL):  CM1
+  terrain zs = h - zdatum, and level sigma of a column is at
+
+      Z = h + sigma*(ztop - (h - zdatum))/ztop    (m MSL).
+
+  Each external column is interpolated to those heights (linearly in
+  height, pressure as ln p);  vertical velocity is the external w at the
+  w levels, and w at the ground is set from the terrain slope as in stock
+  CM1.  Below ext_zflat pressure is integrated hydrostatically, so the
+  horizontal pressure gradient near the ground is consistent with CM1's
+  discrete hydrostatic balance.
+
+  Base state:  the mean of the first time at each height above zdatum,
+  over the columns where that height is above the ground, written to
+  input_sounding_ext;  CM1 then sets th0, pi0 per column from it
+  (isnd = 7 with terrain).  The perturbations (cm1ext.nc holds full
+  theta and pi, th0 = pi0 = 0 in the file) are relative to that 3-D base
+  state.
+
+  Not available yet with ext_terrain = 1:  a moving domain (imove, automove;
+  stock CM1 terrain does not allow it) and nest_write;  the
+  other restrictions of CM1 terrain apply (README.terrain).
+
+  Tests (tests/test_terrain.py, synthetic wrfout files):  ext_terrain = 0
+  bit-identical to the code without the option;  flat terrain through the
+  terrain path vs the flattening path;  a resting stable atmosphere over a
+  1 km hill (spurious winds < 0.004 m/s over 6 h);  uniform flow over a
+  400 m hill (pressure drag within 3% of linear theory, Smith 1980);  a
+  supercell crossing an 800 m ridge vs stock CM1 with the same terrain,
+  sounding and bubble (same storm track and strength while it lasts);
+  HRRR over the Front Range, 3 km, 6 h (closer to HRRR than with the
+  terrain flattened at every hour);  restarts and 1 vs 4 processors bit
+  for bit.
+
+-------------------------------------------------------------------------
 Limitations:
 
-  - Flat ground only (the terrain is flattened, above); the limitations
-    of a one-way nest apply (README.nest).
+  - ext_terrain = 0:  flat ground (the terrain is flattened, above);
+    ext_terrain = 1:  a fixed domain (above).  The limitations of a
+    one-way nest apply (README.nest).
   - Lambert conformal external grids only (HRRR, most CONUS WRF runs).
   - External TKE (eg MYNN) is not used.
   - Processor 0 reads the external files and writes cm1ext.nc.
@@ -167,7 +210,8 @@ Limitations:
 File:  cm1ext.nc has the format of cm1nest.nc (README.nest), with the
 winds relative to the ground (umove = vmove = 0, no per-record motion),
 plus the external terrain height (terrain) and global attributes source,
-ctrlat, ctrlon, zbar, and ext_zflat;  and (sfcmodel >= 1) the surface
+ctrlat, ctrlon, zbar, ext_zflat, ext_terrain and zdatum (with
+ext_terrain = 1, zh and zf are sigma levels and th, pi are full fields);  and (sfcmodel >= 1) the surface
 fields per time (sfc_tsk, sfc_xland, sfc_lu, sfc_tmn, sfc_tslb at the
 CM1 slab levels, sfc_mavail, sfc_znt;  global attribute sfc_landonly = 1:
 the soil fields, mavail and znt apply on land only), for moving domains.

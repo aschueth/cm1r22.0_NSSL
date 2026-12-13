@@ -22,6 +22,17 @@
   !      icor = 1) from ctrlat, and (with a surface model) the surface and
   !      soil fields from the first external time.
   !
+  !  Terrain (ext_terrain = 0, the default) is flattened as below.  With
+  !  ext_terrain = 1 (terrain_flag = .true.), CM1's terrain is the external
+  !  terrain (bilinear, relative to its lowest point in the read window,
+  !  zdat):  each external column is interpolated to CM1's terrain-
+  !  following levels at that column, Z = h + sigma*(ztop - (h - zdat))/ztop
+  !  (MSL), and cm1ext.nc holds the full theta and pi (the nest subtracts
+  !  CM1's 3-D base state).  The base-state sounding is the domain mean at
+  !  heights above zdat, with the columns continued below their ground
+  !  (theta, qv, u, v of the lowest level above it, pi hydrostatic).  In
+  !  both cases the pressure below ext_zflat is integrated hydrostatically.
+  !
   !  Terrain flattening:  CM1 height z (above ground) is taken from the
   !  external column at height above sea level
   !      Z(z) = z + zbar + (h - zbar)*max(0, 1 - z/ext_zflat)
@@ -47,7 +58,7 @@
   implicit none
 
   private
-  public :: ext_init, ext_write, ext_sfc_land, ext_sfc_soil
+  public :: ext_init, ext_write, ext_sfc_land, ext_sfc_soil, ext_terrain_init
 
   character(len=*), parameter :: extfile = 'cm1ext.nc'
   character(len=*), parameter, public :: ext_sndfile = 'input_sounding_ext'
@@ -80,6 +91,10 @@
   real, allocatable, dimension(:,:,:) :: thc,pic,qvc,uc,vc,wc
   real, allocatable, dimension(:,:,:,:) :: qhc
   real :: zbar
+  ! ext_terrain = 1:  height (MSL) of CM1's z = 0;  the first time has been
+  ! read (by ext_terrain_init)
+  real :: zdat = 0.0
+  logical :: tread = .false.
   real, allocatable, dimension(:) :: zcol_h,zcol_f
 
   ! times
@@ -114,10 +129,12 @@
 !  the nest placement, and write the base-state sounding.
 !-----------------------------------------------------------------------
 
-      subroutine ext_init(zh,zf)
+      subroutine ext_init(zh,zf,sigma,sigmaf)
 
       real, intent(in), dimension(ib:ie,jb:je,kb:ke) :: zh
       real, intent(in), dimension(ib:ie,jb:je,kb:ke+1) :: zf
+      real, intent(in), dimension(kb:ke) :: sigma
+      real, intent(in), dimension(kb:ke+1) :: sigmaf
 
       integer :: n,k,yy,mo,dd,hh,mi,ss
 #ifdef MPI
@@ -133,18 +150,31 @@
       call stopcm1
 #else
 
-      do k=1,nk
-        zhc(k) = zh(1,1,k)
-      enddo
-      do k=1,nk+1
-        zfc(k) = zf(1,1,k)
-      enddo
+      if( ext_terrain.eq.1 )then
+        ! the terrain-following levels (height above the ground at zs = 0)
+        do k=1,nk
+          zhc(k) = sigma(k)
+        enddo
+        do k=1,nk+1
+          zfc(k) = sigmaf(k)
+        enddo
+      else
+        do k=1,nk
+          zhc(k) = zh(1,1,k)
+        enddo
+        do k=1,nk+1
+          zfc(k) = zf(1,1,k)
+        enddo
+      endif
 
       IF( myid.eq.0 )THEN
-        print *
-        print *,'  ext_read:  external data type = ',trim(ext_type)
-        call scan_times()
-        call read_time(1,.true.)
+        if( .not. tread )then
+          print *
+          print *,'  ext_read:  external data type = ',trim(ext_type)
+          call scan_times()
+          call read_time(1,.true.)
+          tread = .true.
+        endif
         call process(zhc,zfc,.true.)
         call write_sounding(zhc)
         call sec2date(tsec(1),yy,mo,dd,hh,mi,ss)
@@ -156,7 +186,11 @@
         second = ss
         print *,'  ext_read:  ',nrec,' times;  first = ',yy,mo,dd,hh,mi,ss
         print *,'             last  = ',(tsec(nrec)-tsec(1))/3600.0d0,' h later'
-        print *,'             mean terrain height (flattened to z=0) = ',zbar,' m'
+        if( ext_terrain.eq.1 )then
+          print *,'             terrain from the external data;  z = 0 at ',zdat,' m MSL'
+        else
+          print *,'             mean terrain height (flattened to z=0) = ',zbar,' m'
+        endif
       ENDIF
 
 #ifdef MPI
@@ -186,6 +220,87 @@
       end subroutine ext_init
 
 !-----------------------------------------------------------------------
+!  ext_terrain = 1 (from init_terrain, before ext_init):  CM1's terrain is
+!  the external terrain, bilinear from the external grid, relative to its
+!  lowest point in the read window (zdat, m MSL).  Reads the first time.
+!-----------------------------------------------------------------------
+
+      subroutine ext_terrain_init(xh,yh,zs)
+
+      real, intent(in), dimension(ib:ie) :: xh
+      real, intent(in), dimension(jb:je) :: yh
+      real, intent(inout), dimension(ib:ie,jb:je) :: zs
+
+      integer :: i,j,ii,jj,nwx,nwy
+      real :: fx,fy
+      real, allocatable, dimension(:) :: xw,yw
+      real, allocatable, dimension(:,:) :: hw
+#ifdef MPI
+      integer :: ierr
+#endif
+
+#ifndef NETCDF
+      if(myid.eq.0) print *,'  ext_read = 1 requires netCDF (-DNETCDF) '
+      call stopcm1
+#else
+      nwx = 0
+      nwy = 0
+      if( myid.eq.0 )then
+        print *
+        print *,'  ext_read:  external data type = ',trim(ext_type)
+        call scan_times()
+        call read_time(1,.true.)
+        tread = .true.
+        zdat = minval(hgt)
+        nwx = rnx
+        nwy = rny
+        print *,'  ext_terrain = 1:  CM1 terrain from the external data;  z = 0 at ',zdat,' m MSL'
+        print *,'                    (external terrain in the read window:  ',zdat,' to ',maxval(hgt),' m)'
+      endif
+#ifdef MPI
+      call MPI_BCAST(nwx ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(nwy ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(zdat,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
+#endif
+      allocate( xw(nwx), yw(nwy), hw(nwx,nwy) )
+      if( myid.eq.0 )then
+        xw = wxh
+        yw = wyh
+        hw = hgt - zdat
+      endif
+#ifdef MPI
+      call MPI_BCAST(xw,nwx    ,MPI_REAL,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(yw,nwy    ,MPI_REAL,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(hw,nwx*nwy,MPI_REAL,0,MPI_COMM_WORLD,ierr)
+#endif
+      do j=jb,je
+        call locw(yw,nwy,yh(j),jj,fy)
+        do i=ib,ie
+          call locw(xw,nwx,xh(i),ii,fx)
+          zs(i,j) = max( 0.0 , (1.0-fy)*((1.0-fx)*hw(ii,jj  )+fx*hw(ii+1,jj  ))   &
+                              +     fy *((1.0-fx)*hw(ii,jj+1)+fx*hw(ii+1,jj+1)) )
+        enddo
+      enddo
+      deallocate( xw, yw, hw )
+#endif
+
+      end subroutine ext_terrain_init
+
+      subroutine locw(p,n,x,i,w)
+      ! p(i) <= x <= p(i+1) (clamped to the ends), w the weight of p(i+1)
+      integer, intent(in) :: n
+      real, intent(in), dimension(n) :: p
+      real, intent(in) :: x
+      integer, intent(out) :: i
+      real, intent(out) :: w
+      i = 1
+      do while( i.lt.n-1 .and. p(i+1).lt.x )
+        i = i+1
+      enddo
+      w = max( 0.0 , min( 1.0 , (x-p(i))/(p(i+1)-p(i)) ) )
+      end subroutine locw
+
+!-----------------------------------------------------------------------
 !  After base:  write cm1ext.nc (all times), as perturbations from th0, pi0
 !-----------------------------------------------------------------------
 
@@ -209,6 +324,12 @@
           th0c(k) = th0(1,1,k)
           pi0c(k) = pi0(1,1,k)
         enddo
+        if( ext_terrain.eq.1 )then
+          ! the base state varies with the terrain:  full theta and pi in
+          ! the file (nest.F subtracts the base state of each column)
+          th0c = 0.0
+          pi0c = 0.0
+        endif
         if( sfchas )then
           ! surface fields of the first time (as used by init_surface)
           allocate( kland(rnx,rny), kvg(rnx,rny), kmav(rnx,rny), kznt(rnx,rny), ktsl(rnx,rny,nsoilmax) )
@@ -1023,6 +1144,11 @@
         print *,'  ext_read:  ext_zflat must be > 0 '
         call stopcm1
       endif
+      if( ext_terrain.eq.1 )then
+        call process_terrain(zhc,zfc)
+        call diag_numbers()
+        return
+      endif
       ! first level at or above ext_zflat
       kf = nk
       do k=nk,1,-1
@@ -1092,6 +1218,76 @@
       call diag_numbers()
 
       end subroutine process
+
+!-----------------------------------------------------------------------
+!  ext_terrain = 1:  the external columns at CM1's terrain-following
+!  levels (zhc, zfc:  sigma levels).  The CM1 level k of a column with
+!  ground at h (MSL) is at  Z = h + zhc(k)*(ztop - (h-zdat))/ztop  (MSL).
+!  Pressure:  external above ext_zflat (sigma), hydrostatic below.  w is
+!  the external (physical) w;  its value at the ground is CM1's (bcwsfc).
+!-----------------------------------------------------------------------
+
+      subroutine process_terrain(zhc,zfc)
+
+      real, intent(in), dimension(nk) :: zhc
+      real, intent(in), dimension(nk+1) :: zfc
+
+      integer :: i,j,k,l,h,kf
+      real :: zt,hh,ztop_ext
+      real, dimension(nlmax) :: zcol,lnp
+      real, dimension(nk) :: thv,zk
+
+      kf = nk
+      do k=nk,1,-1
+        if( zhc(k).ge.ext_zflat ) kf = k
+      enddo
+
+      ztop_ext = 1.0e30
+      do j=1,rny
+      do i=1,rnx
+        do l=1,nl
+          zcol(l) = zn(i,j,l)
+          lnp(l) = log(pn_(i,j,l))
+        enddo
+        ztop_ext = min(ztop_ext,zcol(nl))
+        hh = hgt(i,j)-zdat
+        do k=1,nk
+          zk(k) = hgt(i,j) + zhc(k)*(maxz-hh)/maxz
+          zt = zk(k)
+          thc(i,j,k) = colint(zcol,tn(i,j,:),zt)
+          qvc(i,j,k) = colint(zcol,qvn(i,j,:),zt)
+          uc(i,j,k) = colint(zcol,un(i,j,:),zt)
+          vc(i,j,k) = colint(zcol,vn(i,j,:),zt)
+          pic(i,j,k) = (exp(colint(zcol,lnp,zt))/p00)**(rd/cp)
+          do h=1,nh
+            if( hhas(h) )then
+              qhc(i,j,k,h) = max(0.0,colint(zcol,qhn(i,j,:,h),zt))
+            else
+              qhc(i,j,k,h) = 0.0
+            endif
+          enddo
+        enddo
+        do k=1,nk
+          thv(k) = thc(i,j,k)*(1.0+reps*qvc(i,j,k))/(1.0+qvc(i,j,k))
+        enddo
+        do k=kf-1,1,-1
+          pic(i,j,k) = pic(i,j,k+1) + g*(zk(k+1)-zk(k))/(cp*0.5*(thv(k)+thv(k+1)))
+        enddo
+        do k=2,nk
+          zt = hgt(i,j) + zfc(k)*(maxz-hh)/maxz
+          wc(i,j,k) = colint(zcol,wn(i,j,:),zt)
+        enddo
+        wc(i,j,1) = 0.0
+        wc(i,j,nk+1) = 0.0
+      enddo
+      enddo
+
+      if( zdat+maxz.gt.ztop_ext )then
+        print *,'  ext_read:  the CM1 top (',maxz,' m, ',zdat+maxz,' m MSL) is above the external model top (',ztop_ext,' m MSL)'
+        call stopcm1
+      endif
+
+      end subroutine process_terrain
 
       real function zmap(z,h)
       real, intent(in) :: z,h
@@ -1185,6 +1381,10 @@
       integer :: i,j,k,n
       real(8), dimension(nk) :: sth,sqv,su,sv,spi
       real :: thv1,pis
+      if( ext_terrain.eq.1 )then
+        call write_sounding_terrain(zhc)
+        return
+      endif
       n = 0
       sth = 0.0d0
       sqv = 0.0d0
@@ -1221,6 +1421,115 @@
       close(unit=41)
       print *,'  ext_read:  wrote ',ext_sndfile,' (domain mean of the first time, ',n,' columns)'
       end subroutine write_sounding
+
+!-----------------------------------------------------------------------
+!  ext_terrain = 1:  domain mean (first time) at the heights zhc above
+!  zdat.  Below its ground a column is continued with the theta, qv, u, v
+!  of its lowest level above the ground, and pi integrated hydrostatically
+!  (as above ext_zflat:  external pressure, below:  hydrostatic), so that
+!  every column contributes to every level.
+
+      subroutine write_sounding_terrain(zhc)
+      real, intent(in), dimension(nk) :: zhc
+      ! Mean of the inside columns at the heights zdat+zhc(k) (m MSL).  Each
+      ! level is averaged over the columns where it is above the ground, so
+      ! the base state is the environment, not values continued below the
+      ! ground;  a level that is below the ground everywhere (only if the
+      ! lowest terrain is outside the inside columns) takes the values of
+      ! the lowest level above the ground of each column.  The pressure is
+      ! the external pressure at and above level kf (first level at or above
+      ! ext_zflat) and hydrostatic from the mean profile below.
+      integer :: i,j,k,l,kf,kg
+      integer, dimension(nk) :: na,nb
+      real(8), dimension(nk) :: sth,sqv,su,sv,spi,bth,bqv,bu,bv,bpi
+      real :: th,qv,u,v,pp,zt
+      real, dimension(nk) :: mth,mqv,mu,mv,mpi,thv
+      real, dimension(nlmax) :: zcol,lnp
+      real :: thv1,pis
+      kf = nk
+      do k=nk,1,-1
+        if( zhc(k).ge.ext_zflat ) kf = k
+      enddo
+      na = 0
+      nb = 0
+      sth = 0.0d0
+      sqv = 0.0d0
+      su = 0.0d0
+      sv = 0.0d0
+      spi = 0.0d0
+      bth = 0.0d0
+      bqv = 0.0d0
+      bu = 0.0d0
+      bv = 0.0d0
+      bpi = 0.0d0
+      do j=1,rny
+      do i=1,rnx
+        if( .not. inside(i,j) ) cycle
+        do l=1,nl
+          zcol(l) = zn(i,j,l)
+          lnp(l) = log(pn_(i,j,l))
+        enddo
+        ! lowest level above the ground
+        kg = nk
+        do k=nk,1,-1
+          if( zdat+zhc(k).ge.hgt(i,j) ) kg = k
+        enddo
+        do k=1,nk
+          zt = zdat+zhc(max(k,kg))
+          th = colint(zcol,tn(i,j,:),zt)
+          qv = colint(zcol,qvn(i,j,:),zt)
+          u = colint(zcol,un(i,j,:),zt)
+          v = colint(zcol,vn(i,j,:),zt)
+          pp = (exp(colint(zcol,lnp,zt))/p00)**(rd/cp)
+          if( k.ge.kg )then
+            na(k) = na(k)+1
+            sth(k) = sth(k) + th
+            sqv(k) = sqv(k) + qv
+            su(k) = su(k) + u
+            sv(k) = sv(k) + v
+            spi(k) = spi(k) + pp
+          else
+            nb(k) = nb(k)+1
+            bth(k) = bth(k) + th
+            bqv(k) = bqv(k) + qv
+            bu(k) = bu(k) + u
+            bv(k) = bv(k) + v
+            bpi(k) = bpi(k) + pp
+          endif
+        enddo
+      enddo
+      enddo
+      do k=1,nk
+        if( na(k).gt.0 )then
+          mth(k) = real(sth(k)/na(k))
+          mqv(k) = real(sqv(k)/na(k))
+          mu(k) = real(su(k)/na(k))
+          mv(k) = real(sv(k)/na(k))
+          mpi(k) = real(spi(k)/na(k))
+        else
+          mth(k) = real(bth(k)/nb(k))
+          mqv(k) = real(bqv(k)/nb(k))
+          mu(k) = real(bu(k)/nb(k))
+          mv(k) = real(bv(k)/nb(k))
+          mpi(k) = real(bpi(k)/nb(k))
+        endif
+        thv(k) = mth(k)*(1.0+reps*mqv(k))/(1.0+mqv(k))
+      enddo
+      do k=kf-1,1,-1
+        mpi(k) = mpi(k+1) + g*(zhc(k+1)-zhc(k))/(cp*0.5*(thv(k)+thv(k+1)))
+      enddo
+      thv1 = thv(1)
+      pis = mpi(1) + g*zhc(1)/(cp*thv1)
+      open(unit=41,file=ext_sndfile,status='replace')
+      write(41,'(3es18.9)') p00*pis**(cp/rd)/100.0, mth(1), 1000.0*mqv(1)
+      do k=1,nk
+        write(41,'(5es18.9)') zhc(k),mth(k),1000.0*mqv(k),mu(k),mv(k)
+      enddo
+      write(41,'(5es18.9)') maxz+1000.0,mth(nk),1000.0*mqv(nk),mu(nk),mv(nk)
+      close(unit=41)
+      print *,'  ext_read:  wrote ',ext_sndfile,' (mean of the first time over the columns above the ground,',  &
+              ' heights above ',zdat,' m MSL, ',na(1),' of ',na(nk),' columns at the lowest level)'
+      end subroutine write_sounding_terrain
 
 !-----------------------------------------------------------------------
 !  cm1ext.nc  (same format as cm1nest.nc, see README.nest)
@@ -1293,6 +1602,10 @@
       call ncchk( nf90_put_att(ncid,nf90_global,'ctrlon',ctrlon) )
       call ncchk( nf90_put_att(ncid,nf90_global,'zbar',zbar) )
       call ncchk( nf90_put_att(ncid,nf90_global,'ext_zflat',ext_zflat) )
+      ! ext_terrain = 1:  zh, zf are sigma levels, and th, pi are full
+      ! fields (th0 = pi0 = 0 here);  z = 0 at zdatum (m MSL)
+      call ncchk( nf90_put_att(ncid,nf90_global,'ext_terrain',ext_terrain) )
+      call ncchk( nf90_put_att(ncid,nf90_global,'zdatum',zdat) )
       call ncchk( nf90_put_att(ncid,nf90_global,'i1_external',ri1+1) )
       call ncchk( nf90_put_att(ncid,nf90_global,'j1_external',rj1+1) )
       call ncchk( nf90_enddef(ncid) )

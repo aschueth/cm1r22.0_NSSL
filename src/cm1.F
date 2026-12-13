@@ -49,6 +49,7 @@
       use nest_module, only : nest_write_step,nest_read_init,nest_ic,nest_ic2,nest_need,nest_fill_all,nest_refill,nest_moving,   &
                              nest_sfc_ic,nest_sfc_move
       use ext_module, only : ext_init,ext_write
+      use bc_module, only : bcwsfc
       use autotrans_module, only : autotrans,restarted_autotrans
       use tornado_module, only : rndm_bndry_prt,tor_bct,recycle_circ
       use tor_recycle_module, only : tor_recy_init,tor_recy_write
@@ -1645,7 +1646,7 @@
       time_base=mytime()
 
       ! external-model data:  first time, date, base-state sounding
-      if( ext_read.eq.1 ) call ext_init(zh,zf)
+      if( ext_read.eq.1 ) call ext_init(zh,zf,sigma,sigmaf)
 
       call       base(zh,mh,rmh,c1,c2,zf,mf,rho0s,pi0s,prs0s,rth0s,         &
                       wprof,ufrc,vfrc,thfrc,qvfrc,ug,vg,dvdr,               &
@@ -3012,8 +3013,10 @@
 
       ! one-way nest:  read the parent data, and (new runs) initial conditions
       if( nest_read.eq.1 )then
-        call nest_read_init(dt,xh,xf,yh,yf,xfref,yfref,zh,zf,th0,pi0,qname)
+        call nest_read_init(dt,xh,xf,yh,yf,xfref,yfref,zh,zf,th0,pi0,qname,sigma,sigmaf)
         if( .not. restarted ) call nest_ic(ua,va,wa,tha,ppi,qa,tkea)
+        ! with terrain (ext_terrain = 1):  w at the ground from the winds
+        if( terrain_flag .and. .not. restarted ) call bcwsfc(gz,dzdx,dzdy,ua,va,wa)
         ! surface fields from the parent (nest_sfc = 1)
         if( .not. restarted ) call nest_sfc_ic(num_soil_layers,tsk,tmn,tslb,xland,lu_index,mavail,znt,emiss,thc,albd)
       endif

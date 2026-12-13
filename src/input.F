@@ -421,8 +421,8 @@
       character(len=8) :: ext_type
       character(len=256), dimension(100) :: ext_files
       real :: ext_zflat,ext_margin
-      integer :: ext_mavail
-      namelist /ext_params/ ext_read,ext_type,ext_files,ext_zflat,ext_mavail,ext_margin
+      integer :: ext_mavail,ext_terrain
+      namelist /ext_params/ ext_read,ext_type,ext_files,ext_zflat,ext_mavail,ext_margin,ext_terrain
 
 !  End namelists:
 

@@ -478,5 +478,6 @@
  ext_files = ' ',
  ext_zflat = 5000.0,
  ext_mavail = 2,
+ ext_terrain = 0,
  /
 

@@ -377,6 +377,7 @@
       ext_zflat  = 5000.0
       ext_mavail = 2
       ext_margin = 0.0
+      ext_terrain = 0
       read(20,nml=ext_params,end=725)
 725   continue
       rewind(20)
@@ -707,6 +708,7 @@
       call MPI_BCAST(ext_zflat   ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(ext_mavail  ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(ext_margin  ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(ext_terrain ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(ctrlat ,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(ctrlon ,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(year   ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
@@ -2578,6 +2580,14 @@
 #endif
           call stopcm1
         ENDIF
+        IF( ext_terrain.eq.1 )THEN
+          ! cm1nest.nc holds fields at fixed heights over flat ground
+          if(myid.eq.0) print *,'  nest_write=1 is not available with ext_terrain = 1 (terrain) '
+#ifdef MPI
+          call MPI_BARRIER (MPI_COMM_WORLD,ierr)
+#endif
+          call stopcm1
+        ENDIF
       ENDIF
       IF( ext_read.eq.1 )THEN
         ! driven by external-model data as a one-way nest (extdata.F)
@@ -2598,11 +2608,35 @@
 #endif
           call stopcm1
         ENDIF
+        ! terrain:  ext_terrain = 0 flattens the external terrain (ext_zflat);
+        ! ext_terrain = 1 uses it as CM1's terrain (terrain_flag = .true.)
+        IF( ext_terrain.lt.0 .or. ext_terrain.gt.1 .or.                     &
+            (ext_terrain.eq.1 .and. .not.terrain_flag) .or.                 &
+            (ext_terrain.eq.0 .and. terrain_flag) )THEN
+          if(myid.eq.0)then
+          print *
+          print *,'  ext_read=1:  ext_terrain = 0 (flattened terrain) needs terrain_flag = .false., '
+          print *,'               ext_terrain = 1 (the external terrain) needs terrain_flag = .true. '
+          print *,'    (got ext_terrain = ',ext_terrain,', terrain_flag = ',terrain_flag,')'
+          print *
+          endif
+#ifdef MPI
+          call MPI_BARRIER (MPI_COMM_WORLD,ierr)
+#endif
+          call stopcm1
+        ENDIF
         nest_read = 1
+      ELSEIF( ext_terrain.ne.0 )THEN
+        if(myid.eq.0) print *,'  ext_terrain = ',ext_terrain,' needs ext_read = 1 '
+#ifdef MPI
+        call MPI_BARRIER (MPI_COMM_WORLD,ierr)
+#endif
+        call stopcm1
       ENDIF
       IF( nest_read.eq.1 )THEN
         IF( wbc.ne.2 .or. ebc.ne.2 .or. sbc.ne.2 .or. nbc.ne.2 .or.                  &
-            axisymm.ne.0 .or. terrain_flag .or. nx.le.1 .or. ny.le.1 .or.            &
+            axisymm.ne.0 .or. (terrain_flag .and. ext_terrain.ne.1) .or.             &
+            nx.le.1 .or. ny.le.1 .or.                                                &
             (psolver.ne.2 .and. psolver.ne.3 .and. psolver.ne.7) .or.                &
             nudgeobc.ne.0 .or. hrdamp.ne.0 .or. roflux.ne.0 .or. apmasscon.ne.0 .or. &
             nest_nrelax.lt.0 .or. nest_sbc.lt.1 .or. nest_sbc.gt.2 )THEN
@@ -2610,7 +2644,8 @@
           print *
           print *,'  nest_read=1 (one-way nest) requires: '
           print *,'    wbc = ebc = sbc = nbc = 2  (got ',wbc,ebc,sbc,nbc,')'
-          print *,'    a 3d Cartesian grid without terrain (axisymm = 0, terrain_flag = .false.)'
+          print *,'    a 3d Cartesian grid (axisymm = 0), without terrain (terrain_flag = .false.)'
+          print *,'      unless the terrain comes from the external data (ext_read = 1, ext_terrain = 1)'
           print *,'    psolver = 2, 3, or 7  (got ',psolver,')'
           print *,'    nudgeobc = 0, hrdamp = 0, roflux = 0  (got ',nudgeobc,hrdamp,roflux,')'
           print *,'    apmasscon = 0  (the nest mass follows the parent; got ',apmasscon,')'
@@ -3432,6 +3467,7 @@
       if(dowr) write(outfile,*) 'ext_zflat   =',ext_zflat
       if(dowr) write(outfile,*) 'ext_mavail  =',ext_mavail
       if(dowr) write(outfile,*) 'ext_margin  =',ext_margin
+      if(dowr) write(outfile,*) 'ext_terrain =',ext_terrain
       if(dowr) write(outfile,*)
 
       ! tornado-vortex simulations (&torsim_params, tornado.F):
