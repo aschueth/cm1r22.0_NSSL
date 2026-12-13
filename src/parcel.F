@@ -839,7 +839,9 @@
       do k=2,nk
       do j=1,nj
       do i=1,ni
-        buoy(i,j,k) = (c1(1,1,k)*dum7(i,j,k-1)+c2(1,1,k)*dum7(i,j,k))
+        ! (each column's weights:  with terrain they differ in round-off
+        ! between columns, and column (1,1) differs between processors)
+        buoy(i,j,k) = (c1(i,j,k)*dum7(i,j,k-1)+c2(i,j,k)*dum7(i,j,k))
       enddo
       enddo
       enddo
@@ -874,7 +876,7 @@
       do j=1,nj
       do i=1,ni
         vpg(i,j,k) = -tem1*(pp3d(i,j,k)-pp3d(i,j,k-1))*gz(i,j)  &
-                          *(c2(1,1,k)*dum8(i,j,k)+c1(1,1,k)*dum8(i,j,k-1))
+                          *(c2(i,j,k)*dum8(i,j,k)+c1(i,j,k)*dum8(i,j,k-1))
       enddo
       enddo
       enddo
@@ -1696,7 +1698,7 @@
 
 !-----------------------------------------------------------------------
 !  vorticity budget (prcl_vortbud) and pressure decomposition
-!  (prcl_pdcomp) at the parcels (no terrain).
+!  (prcl_pdcomp) at the parcels.
 !
 !  Vorticity budget (after Dahl's parcel vorticity diagnostics in
 !  cm1r19):  the vorticity (xi, eta, zeta), the velocity gradients, and,
@@ -1708,6 +1710,14 @@
 !  differences at their natural C-grid positions (vorticity:  edges),
 !  interpolated trilinearly;  vertical derivatives at the surface (and
 !  top) are those of the first level above (below) it.
+!
+!  With terrain (terrain_flag), derivatives are at constant height, by
+!  the chain rule on CM1's sigma levels (Gal-Chen and Somerville):
+!      d/dx|z = d/dx|sigma + (dsigma/dx)|z d/dsigma,   d/dz = gz d/dsigma,
+!      (dsigma/dx)|z = -(zt-sigma)/(zt-zs) dzs/dx
+!  (CM1's gx, gxu, gy, gyv), with d/dsigma by centred differences on the
+!  levels of the field (second-order one-sided at the first and last
+!  level), averaged to the point of the horizontal derivative.
 !
 !  Pressure decomposition (pdcomp.F, of this time step):  the buoyant,
 !  linear and nonlinear dynamic (and Coriolis) parts of pi', and their
@@ -1737,6 +1747,19 @@
       enddo
       enddo
       enddo
+      if( terrain_flag )then
+        do k=1,nk
+        do j=1,nj
+        do i=1,ni
+          fs(i,j,k) = fs(i,j,k) + sxs(i,j,sigma(k))*0.5*( dsh(u3d(i,j,:),k)    &
+                                                        +dsh(u3d(i+1,j,:),k) )
+          gs(i,j,k) = gs(i,j,k) + sys(i,j,sigma(k))*0.5*( dsh(v3d(i,j,:),k)    &
+                                                        +dsh(v3d(i,j+1,:),k) )
+          hs(i,j,k) = (w3d(i,j,k+1)-w3d(i,j,k))*gz(i,j)/(sigmaf(k+1)-sigmaf(k))
+        enddo
+        enddo
+        enddo
+      endif
       call xs(fs) ; call pint(fs,nk,0,0,0,c0+3)
       call xs(gs) ; call pint(gs,nk,0,0,0,c0+7)
       call xs(hs) ; call pint(hs,nk,0,0,0,c0+11)
@@ -1747,6 +1770,12 @@
       do i=1,ni
         fs(i,j,k) = (v3d(i,j,k)-v3d(i-1,j,k))*rdx*uf(i)
         gs(i,j,k) = (u3d(i,j,k)-u3d(i,j-1,k))*rdy*vf(j)
+        if( terrain_flag )then
+          fs(i,j,k) = fs(i,j,k) + sxe(i,j,sigma(k))*0.5*( dsh(v3d(i-1,j,:),k)  &
+                                                        +dsh(v3d(i,j,:),k) )
+          gs(i,j,k) = gs(i,j,k) + sye(i,j,sigma(k))*0.5*( dsh(u3d(i,j-1,:),k)  &
+                                                        +dsh(u3d(i,j,:),k) )
+        endif
         hs(i,j,k) = fs(i,j,k)-gs(i,j,k)
       enddo
       enddo
@@ -1759,7 +1788,11 @@
       do k=2,nk
       do j=1,nj
       do i=1,ni
-        ft(i,j,k) = (u3d(i,j,k)-u3d(i,j,k-1))*rdz*mf(1,1,k)
+        if( terrain_flag )then
+          ft(i,j,k) = (u3d(i,j,k)-u3d(i,j,k-1))*rds(k)*gzx(i,j)
+        else
+          ft(i,j,k) = (u3d(i,j,k)-u3d(i,j,k-1))*rdz*mf(1,1,k)
+        endif
       enddo
       enddo
       enddo
@@ -1768,6 +1801,9 @@
       do j=1,nj
       do i=1,ni
         gt(i,j,k) = (w3d(i,j,k)-w3d(i-1,j,k))*rdx*uf(i)
+        if( terrain_flag )                                                              &
+          gt(i,j,k) = gt(i,j,k) + sxu(i,j,sigmaf(k))*0.5*( dsw(w3d(i-1,j,:),k)  &
+                                                         +dsw(w3d(i,j,:),k) )
         ht(i,j,k) = ft(i,j,k)-gt(i,j,k)
       enddo
       enddo
@@ -1780,7 +1816,11 @@
       do k=2,nk
       do j=1,nj
       do i=1,ni
-        ft(i,j,k) = (v3d(i,j,k)-v3d(i,j,k-1))*rdz*mf(1,1,k)
+        if( terrain_flag )then
+          ft(i,j,k) = (v3d(i,j,k)-v3d(i,j,k-1))*rds(k)*gzy(i,j)
+        else
+          ft(i,j,k) = (v3d(i,j,k)-v3d(i,j,k-1))*rdz*mf(1,1,k)
+        endif
       enddo
       enddo
       enddo
@@ -1789,6 +1829,9 @@
       do j=1,nj
       do i=1,ni
         gt(i,j,k) = (w3d(i,j,k)-w3d(i,j-1,k))*rdy*vf(j)
+        if( terrain_flag )                                                              &
+          gt(i,j,k) = gt(i,j,k) + syv(i,j,sigmaf(k))*0.5*( dsw(w3d(i,j-1,:),k)  &
+                                                         +dsw(w3d(i,j,:),k) )
         ht(i,j,k) = gt(i,j,k)-ft(i,j,k)
       enddo
       enddo
@@ -1827,6 +1870,12 @@
         do j=1,nj
         do i=1,ni
           hs(i,j,k) = (gs(i,j,k)-gs(i-1,j,k))*rdx*uf(i) - (fs(i,j,k)-fs(i,j-1,k))*rdy*vf(j)
+          if( terrain_flag )                                                            &
+            hs(i,j,k) = hs(i,j,k)                                                       &
+              + sxe(i,j,sigma(k))*0.5*( dsh(gs(i-1,j,:),k)    &
+                                       +dsh(gs(i,j,:),k) )        &
+              - sye(i,j,sigma(k))*0.5*( dsh(fs(i,j-1,:),k)    &
+                                       +dsh(fs(i,j,:),k) )
         enddo
         enddo
         enddo
@@ -1835,7 +1884,11 @@
         do k=2,nk
         do j=1,nj
         do i=1,ni
-          gt(i,j,k) = (gs(i,j,k)-gs(i,j,k-1))*rdz*mf(1,1,k)
+          if( terrain_flag )then
+            gt(i,j,k) = (gs(i,j,k)-gs(i,j,k-1))*rds(k)*gzy(i,j)
+          else
+            gt(i,j,k) = (gs(i,j,k)-gs(i,j,k-1))*rdz*mf(1,1,k)
+          endif
         enddo
         enddo
         enddo
@@ -1844,6 +1897,10 @@
         do j=1,nj
         do i=1,ni
           ht(i,j,k) = (ft(i,j,k)-ft(i,j-1,k))*rdy*vf(j) - gt(i,j,k)
+          if( terrain_flag )                                                            &
+            ht(i,j,k) = ht(i,j,k)                                                       &
+              + syv(i,j,sigmaf(k))*0.5*( dsw(ft(i,j-1,:),k)   &
+                                        +dsw(ft(i,j,:),k) )
         enddo
         enddo
         enddo
@@ -1852,7 +1909,11 @@
         do k=2,nk
         do j=1,nj
         do i=1,ni
-          gt(i,j,k) = (fs(i,j,k)-fs(i,j,k-1))*rdz*mf(1,1,k)
+          if( terrain_flag )then
+            gt(i,j,k) = (fs(i,j,k)-fs(i,j,k-1))*rds(k)*gzx(i,j)
+          else
+            gt(i,j,k) = (fs(i,j,k)-fs(i,j,k-1))*rdz*mf(1,1,k)
+          endif
         enddo
         enddo
         enddo
@@ -1861,6 +1922,10 @@
         do j=1,nj
         do i=1,ni
           ht(i,j,k) = gt(i,j,k) - (ft(i,j,k)-ft(i-1,j,k))*rdx*uf(i)
+          if( terrain_flag )                                                            &
+            ht(i,j,k) = ht(i,j,k)                                                       &
+              - sxu(i,j,sigmaf(k))*0.5*( dsw(ft(i-1,j,:),k)   &
+                                        +dsw(ft(i,j,:),k) )
         enddo
         enddo
         enddo
@@ -1980,6 +2045,90 @@
       enddo
       enddo
       end subroutine xt
+
+      ! terrain (parcel_extra):  (dsigma/dx)|z and (dsigma/dy)|z at level s
+      ! at u columns (xf,yh), v columns (xh,yf), scalar columns, and
+      ! zeta edges (xf,yf);  gz at u and v columns;  d/dsigma at level k of
+      ! a column on scalar (dsh) or w (dsw) levels:  centred, second-order
+      ! one-sided at the first and last level
+      real function sxu(i,j,s)
+      integer, intent(in) :: i,j
+      real, intent(in) :: s
+      sxu = -(zt-s)*(zs(i,j)-zs(i-1,j))*rdx*uf(i)/(zt-0.5*(zs(i,j)+zs(i-1,j)))
+      end function sxu
+
+      real function syv(i,j,s)
+      integer, intent(in) :: i,j
+      real, intent(in) :: s
+      syv = -(zt-s)*(zs(i,j)-zs(i,j-1))*rdy*vf(j)/(zt-0.5*(zs(i,j)+zs(i,j-1)))
+      end function syv
+
+      real function sxs(i,j,s)
+      integer, intent(in) :: i,j
+      real, intent(in) :: s
+      sxs = -(zt-s)*0.5*(zs(i+1,j)-zs(i-1,j))*rdx*uh(i)/(zt-zs(i,j))
+      end function sxs
+
+      real function sys(i,j,s)
+      integer, intent(in) :: i,j
+      real, intent(in) :: s
+      sys = -(zt-s)*0.5*(zs(i,j+1)-zs(i,j-1))*rdy*vh(j)/(zt-zs(i,j))
+      end function sys
+
+      real function sxe(i,j,s)
+      integer, intent(in) :: i,j
+      real, intent(in) :: s
+      sxe = 0.5*(sxu(i,j,s)+sxu(i,j-1,s))
+      end function sxe
+
+      real function sye(i,j,s)
+      integer, intent(in) :: i,j
+      real, intent(in) :: s
+      sye = 0.5*(syv(i,j,s)+syv(i-1,j,s))
+      end function sye
+
+      real function gzx(i,j)
+      integer, intent(in) :: i,j
+      gzx = zt/(zt-0.5*(zs(i,j)+zs(i-1,j)))
+      end function gzx
+
+      real function gzy(i,j)
+      integer, intent(in) :: i,j
+      gzy = zt/(zt-0.5*(zs(i,j)+zs(i,j-1)))
+      end function gzy
+
+      real function dsh(c,k)
+      real, intent(in), dimension(kb:) :: c
+      integer, intent(in) :: k
+      if( k.le.1 )then
+        dsh = d1(c(1),c(2),c(3),sigma(1),sigma(2),sigma(3))
+      elseif( k.ge.nk )then
+        dsh = -d1(c(nk),c(nk-1),c(nk-2),-sigma(nk),-sigma(nk-1),-sigma(nk-2))
+      else
+        dsh = (c(k+1)-c(k-1))/(sigma(k+1)-sigma(k-1))
+      endif
+      end function dsh
+
+      real function dsw(c,k)
+      real, intent(in), dimension(kb:) :: c
+      integer, intent(in) :: k
+      if( k.le.1 )then
+        dsw = d1(c(1),c(2),c(3),sigmaf(1),sigmaf(2),sigmaf(3))
+      elseif( k.ge.nk+1 )then
+        dsw = -d1(c(nk+1),c(nk),c(nk-1),-sigmaf(nk+1),-sigmaf(nk),-sigmaf(nk-1))
+      else
+        dsw = (c(k+1)-c(k-1))/(sigmaf(k+1)-sigmaf(k-1))
+      endif
+      end function dsw
+
+      ! one-sided second-order derivative at s1 from f1, f2, f3 at s1, s2, s3
+      real function d1(f1,f2,f3,s1,s2,s3)
+      real, intent(in) :: f1,f2,f3,s1,s2,s3
+      real :: h1,h2
+      h1 = s2-s1
+      h2 = s3-s2
+      d1 = -(2.0*h1+h2)/(h1*(h1+h2))*f1 + (h1+h2)/(h1*h2)*f2 - h1/(h2*(h1+h2))*f3
+      end function d1
 
       ! vertical derivatives on w levels 2..nk:  the surface (top) gets
       ! that of the level above (below)

@@ -14,6 +14,14 @@ every time step (prclfrq = dtl), 3-D output with output_pdcomp = 1.
           closure of the zeta, xi, eta budgets along the parcels
   np      on, 1 vs 4 processors:  parcel output identical
   rst     on, restarted at TRST:  parcel output after it identical
+  ter     on, over a 1500 m hill (a = 8 km, x = 20 km, itern = 4) in the
+          storm's path (fixed domain):
+          zeta = zvort at the parcels;  xi, eta vs CM1's own vorticity
+          output (output_vort, terrain-following form) interpolated to
+          the parcels, compared with the same check over flat ground, and
+          the size of the terrain terms;  closure along the parcels
+  ter_np  terrain, 1 vs 4 processors:  parcel output identical
+  ter_rst terrain, restarted at TRST:  parcel output after it identical
 """
 import os, sys
 import numpy as np
@@ -182,7 +190,125 @@ def t_rst():
     print("  restart at %.0f s:  parcel output after it %s" % (TRST, "IDENTICAL" if w == 0.0 else "DIFFERENT (%g)" % w))
 
 
-tests = dict(off=t_off, on=t_on, np=t_np, rst=t_rst)
+def hill_files(h0=1500.0, a=8000.0, x0=20000.0):
+    """perts.dat (itern = 4) for the default 60 x 60, dx = 2 km grid"""
+    d = os.path.join(RUNS, "pvb_ter_files")
+    os.makedirs(d, exist_ok=True)
+    x = (np.arange(60) - 29.5) * 2000.0
+    X, Y = np.meshgrid(x, x)
+    zs = h0 / (1.0 + ((X - x0) ** 2 + Y ** 2) / a ** 2) ** 1.5
+    p = os.path.join(d, "perts.dat")
+    np.asarray(zs, dtype="<f4").tofile(p)
+    return p
+
+
+def vort_at_parcels(name, low=False):
+    """xi, eta (parcels) vs xvort, yvort (3-D output) interpolated in x, y,
+    sigma:  rms difference / rms value at the 3-D output times, parcels
+    above 500 m AGL and more than 2 dx from the boundaries"""
+    import netCDF4
+    d = pdata(name)
+    tp = np.asarray(d["time"][:])
+    out = []
+    for k, t in enumerate((1800.0, 2700.0, 3600.0), 3):
+        n = int(np.argmin(np.abs(tp - t)))
+        g = netCDF4.Dataset(os.path.join(RUNS, name, "cm1out_t%06d.nc" % k))
+        xh, yh, zh = (np.asarray(g[v][:], "f8") * 1000.0 for v in ("xh", "yh", "zh"))
+        xf, yf, zf = (np.asarray(g[v][:], "f8") * 1000.0 for v in ("xf", "yf", "zf"))
+        zt = zf[-1]
+        zs = np.asarray(g["zs"][0], "f8") if "zs" in g.variables else np.zeros((len(yh), len(xh)))
+        x, y, z = (np.asarray(d[v][n], "f8") for v in ("x", "y", "z"))
+        zsp = trilin(zs[None].repeat(2, 0), xh, yh, np.array([0.0, 1.0]), x, y, np.zeros_like(x))
+        sig = zt * (z - zsp) / (zt - zsp)
+        agl = (z - zsp <= 500.0) if low else (z - zsp > 500.0)
+        ok = agl & (z - zsp > 0.0) & (np.abs(x) < 56000.0) & (np.abs(y) < 56000.0) & (sig < zh[-1])
+        row = []
+        # the 3-D vorticity at its own C-grid points
+        for a, b, cx, cy, cz in (("xi", "xvort", xh, yf, zf), ("eta", "yvort", xf, yh, zf),
+                                 ("zeta", "zvort", xf, yf, zh)):
+            f = trilin(np.asarray(g[b][0], "f8"), cx, cy, cz, x, y, sig)
+            p = np.asarray(d[a][n], "f8")
+            row.append(np.sqrt(((p - f)[ok] ** 2).mean()) / np.sqrt((f[ok] ** 2).mean()))
+        out.append((tp[n], ok.sum(), row))
+    return out
+
+
+def terrain_terms(name):
+    """rms of the terrain parts of dw/dy and dw/dx (the chain-rule terms)
+    over rms of xi, eta, from the 3-D output at 1 h (sizes the effect)"""
+    import netCDF4
+    g = netCDF4.Dataset(os.path.join(RUNS, name, "cm1out_t000005.nc"))
+    zh = np.asarray(g["zh"][:], "f8") * 1000.0
+    zt = float(np.asarray(g["zf"][:])[-1]) * 1000.0
+    dx = 2000.0
+    zs = np.asarray(g["zs"][0], "f8")
+    w = np.asarray(g["winterp"][0], "f8") if "winterp" in g.variables else None
+    if w is None:
+        return None
+    dwds = np.gradient(w, zh, axis=0)
+    sx = -(zt - zh[:, None, None]) / (zt - zs[None]) * np.gradient(zs, dx, axis=1)[None]
+    sy = -(zt - zh[:, None, None]) / (zt - zs[None]) * np.gradient(zs, dx, axis=0)[None]
+    xi, eta = np.asarray(g["xvort"][0], "f8"), np.asarray(g["yvort"][0], "f8")
+    xi = 0.25 * (xi[1:, 1:] + xi[1:, :-1] + xi[:-1, 1:] + xi[:-1, :-1])          # to scalar points
+    eta = 0.25 * (eta[1:, :, 1:] + eta[1:, :, :-1] + eta[:-1, :, 1:] + eta[:-1, :, :-1])
+    m = np.abs(sx) + np.abs(sy) > 0.02          # over the slopes
+    return (np.sqrt(((sy * dwds)[m] ** 2).mean()) / np.sqrt((xi[m] ** 2).mean()),
+            np.sqrt(((sx * dwds)[m] ** 2).mean()) / np.sqrt((eta[m] ** 2).mean()), m.sum())
+
+
+def t_ter():
+    pf = hill_files()
+    # pdcomp and a moving domain are not available with terrain (stock
+    # CM1):  a fixed domain, the storm (~12 m/s east) reaches the hill
+    # (x = 20 km) at ~30 min
+    s = dict(S, prcl_vortbud=1, prcl_pdcomp=0, output_pdcomp=0, output_vort=1, output_zs=1,
+             output_winterp=1, imove=0, umove=0.0, vmove=0.0)
+    if not os.environ.get("PVB_ANALYZE"):
+        go("pvb_ter_flat", s)
+        run("pvb_ter", SER, dict(s, terrain_flag=True, itern=4), copy_files=[pf], timeout=4 * 3600)
+    # (prcl_vort gives no zvort at the parcels with terrain:  zeta is
+    # checked against the 3-D output below)
+    ok = True
+    for name in ("pvb_ter_flat", "pvb_ter"):
+        for low in (False, True):
+            for t, n, row in vort_at_parcels(name, low):
+                print("  %-12s %s t=%5.0f  (%4d parcels)  rms(parcel - 3-D)/rms:  xi %.4f  eta %.4f  zeta %.4f" % (
+                    name, "<500 m" if low else ">500 m", t, n, row[0], row[1], row[2]))
+                if name == "pvb_ter" and not low:
+                    ok &= max(row) < 0.02
+    tt = terrain_terms("pvb_ter")
+    if tt:
+        print("  terrain terms over the slopes (%d points):  rms(dsigma/dy dw/dsigma)/rms(xi) %.3f, "
+              "rms(dsigma/dx dw/dsigma)/rms(eta) %.3f" % (tt[2], tt[0], tt[1]))
+    closure("pvb_ter")
+    print("  ter %s" % ("PASS" if ok else "FAIL"))
+
+
+TER = dict(S, prcl_vortbud=1, prcl_pdcomp=0, output_pdcomp=0, imove=0, umove=0.0, vmove=0.0,
+           terrain_flag=True, itern=4)
+
+
+def t_ter_np():
+    pf = hill_files()
+    s = dict(TER, timax=900.0)
+    run("pvb_ter_np1", SER, s, copy_files=[pf], timeout=4 * 3600)
+    os.environ["OMPI_MCA_rmaps_base_oversubscribe"] = "1"
+    run("pvb_ter_np4", MPI, s, np=4, copy_files=[pf], timeout=4 * 3600)
+    w = same_pdata("pvb_ter_np1", "pvb_ter_np4")
+    print("  terrain, 1 vs 4 processors:  parcel output %s" % ("IDENTICAL" if w == 0.0 else "DIFFERENT (%g)" % w))
+
+
+def t_ter_rst():
+    pf = hill_files()
+    s = dict(TER, timax=2700.0, rstfrq=TRST)
+    run("pvb_ter_full", SER, s, copy_files=[pf], timeout=4 * 3600)
+    run("pvb_ter_rst", SER, dict(s, irst=1, rstnum=1, restart_reset_frqtim=False), restart_from="pvb_ter_full",
+        copy_files=[pf], timeout=4 * 3600)
+    w = same_pdata("pvb_ter_full", "pvb_ter_rst", t0=TRST + 1.0)
+    print("  terrain, restart at %.0f s:  parcel output after it %s" % (TRST, "IDENTICAL" if w == 0.0 else "DIFFERENT (%g)" % w))
+
+
+tests = dict(off=t_off, on=t_on, np=t_np, rst=t_rst, ter=t_ter, ter_np=t_ter_np, ter_rst=t_ter_rst)
 
 if __name__ == "__main__":
     names = sys.argv[1:] or ["all"]

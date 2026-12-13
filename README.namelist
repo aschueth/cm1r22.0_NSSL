@@ -2083,7 +2083,9 @@
               interpolated trilinearly;  vertical derivatives at the
               surface (top) are those of the first level above (below).
               The terms at the first parcel time of a run (and at a
-              restart time) are 0.  Not with terrain.
+              restart time) are 0.  With terrain, derivatives are at
+              constant height:  d/dx|z = d/dx|sigma + (dsigma/dx)|z
+              d/dsigma, d/dz = gz d/dsigma.
 
  prcl_pdcomp - pressure decomposition along the parcels (pdcomp.F):  the
               buoyant, linear and nonlinear dynamic, and (icor = 1)

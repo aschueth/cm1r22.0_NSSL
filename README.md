@@ -321,7 +321,11 @@ damage state is restarted from `cm1rst_XXXXXX_ib7.dat`.
 
 - The budget and pressure terms are 0 at the first parcel time of a run
   and at a restart time.
-- `prcl_vortbud` can't be used with terrain.
+- With terrain, the derivatives are taken at constant height (the chain
+  rule on CM1's terrain-following levels). Over a 1500 m hill, the parcel
+  vorticity matches CM1's own terrain-following vorticity output to within
+  0.2% above 500 m AGL (without the chain-rule terms, ζ is off by 19–72%
+  over the slopes below 3.5 km). `prcl_pdcomp` is not available with terrain.
 - On a 2 km supercell, the time-integrated budgets close with correlations
   of 0.64–0.93, and the main terms have regression coefficients near 1.
   Expect closer agreement on finer grids.

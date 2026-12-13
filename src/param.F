@@ -7450,10 +7450,6 @@
       prcl_sfc      = max(0,min(1,prcl_sfc))
       prcl_vortbud  = max(0,min(1,prcl_vortbud))
       prcl_pdcomp   = max(0,min(1,prcl_pdcomp))
-      if( terrain_flag .and. prcl_vortbud.eq.1 )then
-        if(myid.eq.0) print *,'  prcl_vortbud = 1 needs terrain_flag = .false. (for now) '
-        call stopcm1
-      endif
 
 
       if( iptra.eq.0 )then

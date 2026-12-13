@@ -135,7 +135,7 @@
 
       real, dimension(:), allocatable :: rref,vt
       real, dimension(:,:), allocatable :: vref,piref,pref,thref,thvref,qvref,rhref
-      real :: rmax,vmax
+      real :: rmax,vmax,zp1
       double precision :: frac,angle
       real :: r0,zdd,dd2,dd1,rr,diff,xref,yref,xsave,ysave,rrmax
       real :: mult,nominal_dx
@@ -383,6 +383,12 @@
         if(dowr) write(outfile,*) '  Parcels ! '
         if(dowr) write(outfile,*) '  npvals,nparcels = ',npvals,nparcels
         if(dowr) write(outfile,*) '  Initial parcel locations (x,y,z):'
+        ! the lowest scalar level of the first column of the domain (with
+        ! terrain, zh(1,1,1) differs between processors;  take processor 0's)
+        zp1 = zh(1,1,1)
+#ifdef MPI
+        call MPI_BCAST(zp1,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
+#endif
         n = 0
         do k=1,10
         do j=1,60
@@ -399,7 +405,7 @@
           endif
           pdata(n,prx) = minx + 2000.0*(i-1)
           pdata(n,pry) = miny + 2000.0*(j-1)
-          pdata(n,prz) = zh(1,1,1) + 1000.0*(k-1)
+          pdata(n,prz) = zp1 + 1000.0*(k-1)
 !!!          if(dowr) write(outfile,*) n,pdata(n,prx),pdata(n,pry),pdata(n,prz)
         endif
         enddo
