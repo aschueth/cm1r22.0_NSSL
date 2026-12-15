@@ -2536,6 +2536,7 @@
   ext_zflat    -  Height (m above ground) over which the terrain is
                   flattened (default 5000).  Below it, profiles follow
                   the ground; above it, they are at fixed height.
+                  Not used with ext_terrain = 1.
 
   ext_mavail   -  Surface moisture availability (mavail, held fixed in
                   the run) on land:

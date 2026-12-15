@@ -166,11 +166,15 @@ Terrain (ext_terrain = 1, with terrain_flag = .true. in &param1):
       Z = h + sigma*(ztop - (h - zdatum))/ztop    (m MSL).
 
   Each external column is interpolated to those heights (linearly in
-  height, pressure as ln p);  vertical velocity is the external w at the
-  w levels, and w at the ground is set from the terrain slope as in stock
-  CM1.  Below ext_zflat pressure is integrated hydrostatically, so the
-  horizontal pressure gradient near the ground is consistent with CM1's
-  discrete hydrostatic balance.
+  height);  below the lowest external level, theta and qv are continued
+  linearly from the lowest two levels (held constant, a CM1 level nearer
+  the ground than the external one would be too warm in stable air).
+  Vertical velocity is the external w at the w levels, and w at the
+  ground is set from the terrain slope as in stock CM1.  Pressure is the
+  external pressure at the model top (the same height, zdatum + ztop, in
+  every column) integrated hydrostatically down each column on CM1's
+  levels, so the horizontal pressure gradient is consistent with CM1's
+  discrete hydrostatic balance;  ext_zflat is not used.
 
   Base state:  the mean of the first time at each height above zdatum,
   over the columns where that height is above the ground, written to
@@ -186,7 +190,9 @@ Terrain (ext_terrain = 1, with terrain_flag = .true. in &param1):
   Tests (tests/test_terrain.py, synthetic wrfout files):  ext_terrain = 0
   bit-identical to the code without the option;  flat terrain through the
   terrain path vs the flattening path;  a resting stable atmosphere over a
-  1 km hill (spurious winds < 0.004 m/s over 6 h);  uniform flow over a
+  1 km hill (spurious winds < 0.001 m/s over 6 h;  stock CM1 terrain:
+  0);  at dz = 187.5 m (CM1's lowest level below the external one)
+  0.0005 m/s over 1 h;  uniform flow over a
   400 m hill (pressure drag within 3% of linear theory, Smith 1980);  a
   supercell crossing an 800 m ridge vs stock CM1 with the same terrain,
   sounding and bubble (same storm track and strength while it lasts);

@@ -1223,7 +1223,7 @@
 !  ext_terrain = 1:  the external columns at CM1's terrain-following
 !  levels (zhc, zfc:  sigma levels).  The CM1 level k of a column with
 !  ground at h (MSL) is at  Z = h + zhc(k)*(ztop - (h-zdat))/ztop  (MSL).
-!  Pressure:  external above ext_zflat (sigma), hydrostatic below.  w is
+!  Pressure:  external at the model top, hydrostatic below.  w is
 !  the external (physical) w;  its value at the ground is CM1's (bcwsfc).
 !-----------------------------------------------------------------------
 
@@ -1232,15 +1232,10 @@
       real, intent(in), dimension(nk) :: zhc
       real, intent(in), dimension(nk+1) :: zfc
 
-      integer :: i,j,k,l,h,kf
+      integer :: i,j,k,l,h
       real :: zt,hh,ztop_ext
       real, dimension(nlmax) :: zcol,lnp
       real, dimension(nk) :: thv,zk
-
-      kf = nk
-      do k=nk,1,-1
-        if( zhc(k).ge.ext_zflat ) kf = k
-      enddo
 
       ztop_ext = 1.0e30
       do j=1,rny
@@ -1254,11 +1249,16 @@
         do k=1,nk
           zk(k) = hgt(i,j) + zhc(k)*(maxz-hh)/maxz
           zt = zk(k)
-          thc(i,j,k) = colint(zcol,tn(i,j,:),zt)
-          qvc(i,j,k) = colint(zcol,qvn(i,j,:),zt)
+          ! theta, qv, ln p:  linear below the lowest external level (a
+          ! CM1 level nearer the ground than the external one;  held
+          ! constant, theta would be too warm there in stable air, and
+          ! the hydrostatic pressure below ext_zflat would vary with the
+          ! column depth)
+          thc(i,j,k) = colext(zcol,tn(i,j,:),zt)
+          qvc(i,j,k) = max(0.0,colext(zcol,qvn(i,j,:),zt))
           uc(i,j,k) = colint(zcol,un(i,j,:),zt)
           vc(i,j,k) = colint(zcol,vn(i,j,:),zt)
-          pic(i,j,k) = (exp(colint(zcol,lnp,zt))/p00)**(rd/cp)
+          pic(i,j,k) = (exp(colext(zcol,lnp,zt))/p00)**(rd/cp)
           do h=1,nh
             if( hhas(h) )then
               qhc(i,j,k,h) = max(0.0,colint(zcol,qhn(i,j,:,h),zt))
@@ -1270,7 +1270,14 @@
         do k=1,nk
           thv(k) = thc(i,j,k)*(1.0+reps*qvc(i,j,k))/(1.0+qvc(i,j,k))
         enddo
-        do k=kf-1,1,-1
+        ! pressure:  external at the model top (the same height, zdat+maxz,
+        ! in every column) and hydrostatic below, on CM1's levels.  (From
+        ! a sigma level, at a different height in each column, the error
+        ! of interpolating ln p would differ between the columns:  a
+        ! horizontal pressure gradient that the flow does not have.)
+        zt = zdat+maxz
+        pic(i,j,nk) = (exp(colint(zcol,lnp,zt))/p00)**(rd/cp) + g*(zt-zk(nk))/(cp*thv(nk))
+        do k=nk-1,1,-1
           pic(i,j,k) = pic(i,j,k+1) + g*(zk(k+1)-zk(k))/(cp*0.5*(thv(k)+thv(k+1)))
         enddo
         do k=2,nk
@@ -1316,6 +1323,17 @@
         colint = f(l) + (f(l+1)-f(l))*(zt-z(l))/(z(l+1)-z(l))
       endif
       end function colint
+
+      real function colext(z,f,zt)
+      ! as colint, but linear (from the lowest two levels) below z(1)
+      real, intent(in), dimension(:) :: z,f
+      real, intent(in) :: zt
+      if( zt.lt.z(1) .and. nl.ge.2 )then
+        colext = f(1) + (f(2)-f(1))*(zt-z(1))/(z(2)-z(1))
+      else
+        colext = colint(z,f,zt)
+      endif
+      end function colext
 
 !-----------------------------------------------------------------------
 !  Snow and graupel numbers from Thompson's size distributions
@@ -1476,8 +1494,8 @@
         enddo
         do k=1,nk
           zt = zdat+zhc(max(k,kg))
-          th = colint(zcol,tn(i,j,:),zt)
-          qv = colint(zcol,qvn(i,j,:),zt)
+          th = colext(zcol,tn(i,j,:),zt)
+          qv = max(0.0,colext(zcol,qvn(i,j,:),zt))
           u = colint(zcol,un(i,j,:),zt)
           v = colint(zcol,vn(i,j,:),zt)
           pp = (exp(colint(zcol,lnp,zt))/p00)**(rd/cp)
