@@ -37,6 +37,7 @@ features have their own READMEs.
 | [Fast spectral bin microphysics (FSBM-2)](#fast-spectral-bin-microphysics-fsbm-2) | `ptype = 60`, `&sbm_params` | `README.namelist` (sbm_params) | `tests/test_fsbm.py` | 6014f14 |
 | [Super-droplet microphysics (SCALE-SDM)](#super-droplet-microphysics-scale-sdm) | `ptype = 70`, `&sdm_params` | `README.namelist` (sdm_params) | `tests/test_sdm.py` | b3ea543 |
 | [Prescribed heat sources (tendency nudging)](#prescribed-heat-sources) | `&heat_params`, `toy.input` | `README.namelist` (heat_params) | `tests/test_heat.py` | b3bde79 |
+| [External terrain, fixed or moving domain](#hrrr--wrf-initial-and-boundary-conditions) | `ext_terrain = 1` (with `imove = 1` to move) | `README.extdata` | `tests/test_terrain.py` | 972590a, c6c2a40, a8de71c |
 
 **Reproducibility.** Every feature was tested to give bit-for-bit identical
 results across processor counts and across restarts (binary and netCDF
