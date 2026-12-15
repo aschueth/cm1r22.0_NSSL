@@ -27,7 +27,9 @@
                         ni,nj,nk,nx,ny,alph,myid,ibw,ibe,ibs,ibn,wbc,ebc,sbc,nbc,nsound,  &
                         axisymm,convinit,irbc,roflux,wnudge,convtime,t2_wnudge,           &
                         rdx,rdy,rdz,kdiv,zdeep,lamx,lamy,xcent,ycent,aconv,         &
-                        smeps,terrain_flag,zt,rzt,do_ib,timestats,time_sound,mytime,nest_read
+                        smeps,terrain_flag,zt,rzt,do_ib,timestats,time_sound,mytime,nest_read, &
+                        tmove,dzsdt
+      use tmove_module, only : tmove_baserate
       use constants, only : cp,nrkmax
       use misclibs,  only : convinitu,convinitv,get_wnudge
       use bc_module, only : bcp,bcwsfc,radbcew,radbcns,restrict_openbc_sn,restrict_openbc_we, &
@@ -548,6 +550,10 @@
           if(k.eq.nk) w2 = 0.0
           fpk(i,j,k)=dts*( ppten(i,j,k)-ppterm(i,j,k)*div )  &
               +beta*( -qk(i,j,k)*(w2-w1) )
+          ! moving domain over terrain:  the ground rises at dzsdt (terrmove.F),
+          ! a known mass flux through the lowest coordinate surface;  all of it
+          ! here (beta+alph = 1), so that the implicit w solve sees it
+          if(k.eq. 1 .and. tmove) fpk(i,j,k) = fpk(i,j,k) + qk(i,j,k)*dzsdt(i,j)
         enddo
         enddo
         ENDDO
@@ -647,6 +653,14 @@
                             )*(sigmaf(k)-zt)*gz(i,j)*rzt * rrf0(i,j,k)
           enddo
           enddo
+          ! moving domain over terrain (terrmove.F):  less the coordinate motion
+          if( tmove )then
+            do j=1,nj
+            do i=1,ni
+              dum3(i,j,k)=dum3(i,j,k)-dzsdt(i,j)*(zt-sigmaf(k))*rzt
+            enddo
+            enddo
+          endif
         ENDDO
         temx = dts*0.5*rdx
         temy = dts*0.5*rdy
@@ -670,6 +684,8 @@
         enddo
         enddo
         ENDDO
+        ! moving domain over terrain:  less the change of pi0 at the point
+        if( tmove ) call tmove_baserate(fpk,pi0,zh,sigma,-dts,1,ni,1,nj)
       ENDIF
 
 !-----------------------------------------------------------------------

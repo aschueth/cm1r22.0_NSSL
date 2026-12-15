@@ -2181,12 +2181,16 @@
         call stopcm1
       ENDIF
       !-----
-      IF( terrain_flag .and. (imove.ne.0) )THEN
+      ! (a moving domain over the external terrain, ext_terrain = 1, is
+      ! checked below:  tmove, terrmove.F)
+      IF( terrain_flag .and. (imove.ne.0) .and.                       &
+          .not.( ext_read.eq.1 .and. ext_terrain.eq.1 ) )THEN
         if(myid.eq.0)then
         print *
         print *,'  imove = ',imove
         print *
         print *,'  imove must be 0 when using terrain '
+        print *,'  (unless the terrain comes from the external data:  ext_read = 1, ext_terrain = 1) '
         print *
         print *,'   stopping model .... '
         print *
@@ -2677,6 +2681,27 @@
         call stopcm1
       ENDIF
       if(dowr) write(outfile,*) '  sfc_shift = ',sfc_shift
+      !-----
+      ! a moving domain over the external terrain (terrmove.F):  the terrain
+      ! moves through the grid and the coordinate moves with it
+      tmove = ( terrain_flag .and. imove.eq.1 .and. ext_read.eq.1 .and. ext_terrain.eq.1 )
+      IF( tmove .and. ( psolver.ne.3 .or. cuparam.ne.0 .or. ptype.eq.60 .or. ptype.eq.70 .or.  &
+                        ipbl.ge.3 .or. stretch_x.ge.1 .or. stretch_y.ge.1 .or. psolver.eq.6 ) )THEN
+        if(myid.eq.0)then
+        print *
+        print *,'  a moving domain over the external terrain (imove = 1, ext_terrain = 1) requires: '
+        print *,'    psolver = 3  (got ',psolver,')'
+        print *,'    cuparam = 0, ipbl = 0, 1 or 2  (got ',cuparam,ipbl,')'
+        print *,'    ptype other than 60 (FSBM) and 70 (SDM)  (got ',ptype,')'
+        print *,'    stretch_x = stretch_y = 0  (got ',stretch_x,stretch_y,')'
+        print *
+        endif
+#ifdef MPI
+        call MPI_BARRIER (MPI_COMM_WORLD,ierr)
+#endif
+        call stopcm1
+      ENDIF
+      if(dowr) write(outfile,*) '  tmove = ',tmove
       !-----
       ! LQG storm-centering (autotrans.F):
       IF( automove.ne.0 )THEN

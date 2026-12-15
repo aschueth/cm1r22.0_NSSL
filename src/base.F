@@ -40,6 +40,7 @@
       use cm1libs , only : rslf,rsif
       use getcape_module
       use autotrans_module, only : u0_gr,v0_gr
+      use tmove_module, only : tmove_sounding
 #ifdef MPI
       use mpi
 #endif
@@ -680,6 +681,10 @@
         if(dowr) write(outfile,*)
         if(dowr) write(outfile,*) 'interpolating sounding to grid: '
         if(dowr) write(outfile,*)
+
+        ! a moving domain over terrain (terrmove.F) re-interpolates the
+        ! sounding as the terrain moves through the grid
+        if( tmove .and. isnd.eq.7 ) call tmove_sounding(nsnd,zsnd,thsnd,usnd,vsnd,psnd,tsnd,rhsnd,pi_sfc,thv_sfc)
 
       DO j=jb,je
       DO i=ib,ie

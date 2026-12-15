@@ -183,9 +183,22 @@ Terrain (ext_terrain = 1, with terrain_flag = .true. in &param1):
   theta and pi, th0 = pi0 = 0 in the file) are relative to that 3-D base
   state.
 
-  Not available yet with ext_terrain = 1:  a moving domain (imove, automove;
-  stock CM1 terrain does not allow it) and nest_write;  the
-  other restrictions of CM1 terrain apply (README.terrain).
+  Moving domain (imove = 1 with umove/vmove, or automove):  the domain
+  moves over the external terrain, so the terrain moves through the grid
+  (src/terrmove.F;  stock CM1 terrain cannot move).  At each step CM1's
+  terrain is the external terrain at the domain's position.  The
+  terrain-following levels move with the ground (arbitrary Lagrangian-
+  Eulerian):  the grid velocity is taken out of the vertical fluxes of
+  advection, the ground's motion enters the lower boundary condition
+  (w = u.grad(zs) + dzs/dt) and the divergence, and after each step the
+  base state of each column is set at its new heights and theta', pi'
+  are split about it.  Fields are never interpolated between levels.
+  Requires psolver = 3, cuparam = 0, ipbl <= 2, stretch_x = stretch_y = 0,
+  and a microphysics scheme other than FSBM (ptype = 60) or SDM (70).
+  Surface fields follow the ground with sfc_shift (README.nest).
+
+  Not available with ext_terrain = 1:  nest_write;  the other
+  restrictions of CM1 terrain apply (README.terrain).
 
   Tests (tests/test_terrain.py, synthetic wrfout files):  ext_terrain = 0
   bit-identical to the code without the option;  flat terrain through the
@@ -198,13 +211,22 @@ Terrain (ext_terrain = 1, with terrain_flag = .true. in &param1):
   sounding and bubble (same storm track and strength while it lasts);
   HRRR over the Front Range, 3 km, 6 h (closer to HRRR than with the
   terrain flattened at every hour);  restarts and 1 vs 4 processors bit
-  for bit.
+  for bit.  Moving domain:  the terrain code leaves a fixed domain bit for
+  bit unchanged;  restarts and 1 vs 4 processors bit for bit (a supercell
+  over a ridge, the domain moving at 5 m/s);  a resting stable atmosphere
+  over a 1 km hill moving through the domain at 5 m/s for 3 h (spurious
+  winds 0.02 m/s;  fixed domain 0.002);  Galilean invariance, 10 m/s over
+  a 400 m hill with the domain fixed or moving at 5 and 10 m/s (pressure
+  drag within 1.2%, w and u near the hill within 2-5%), also with a
+  semi-slip lower boundary (bbc = 3:  drag within 4%, ust within 2%;  the
+  u difference is the same over flat ground, from the moving frame, not
+  the terrain).
 
 -------------------------------------------------------------------------
 Limitations:
 
   - ext_terrain = 0:  flat ground (the terrain is flattened, above);
-    ext_terrain = 1:  a fixed domain (above).  The limitations of a
+    ext_terrain = 1:  the external terrain, fixed or moving (above).  The limitations of a
     one-way nest apply (README.nest).
   - Lambert conformal external grids only (HRRR, most CONUS WRF runs).
   - External TKE (eg MYNN) is not used.

@@ -165,6 +165,91 @@
 !  DO NOT CHANGE ANYTHING BELOW HERE !
 !--------------------------------------------------------------
 
+        zt = maxz
+        rzt = 1.0/maxz
+
+        if(dowr) write(outfile,*)
+        do k=1,nk+1
+          if(dowr) write(outfile,*) '  sigmaf:',k,sigmaf(k)
+        enddo
+        if(dowr) write(outfile,*)
+
+        call terrain_metrics(uh,uf,vh,vf,sigma,sigmaf,zh,zf,zs,         &
+                             gz,rgz,gzu,rgzu,gzv,rgzv,dzdx,dzdy,        &
+                             gx,gxu,gy,gyv,reqs_p,                      &
+                             west,newwest,east,neweast,                 &
+                             south,newsouth,north,newnorth)
+
+        if(dowr) write(outfile,*)
+        do i=ib,ie
+          if(dowr) write(outfile,*) '  zs at nj/2:',i,zs(i,nj/2)
+        enddo
+        if(dowr) write(outfile,*)
+
+        if(dowr) write(outfile,*)
+        do j=jb,je
+          if(dowr) write(outfile,*) '  zs at ni/2:',j,zs(ni/2,j)
+        enddo
+        if(dowr) write(outfile,*)
+
+!---------------------------------------
+
+      do k=2,nk
+        rds(k) = 1.0/(sigma(k)-sigma(k-1))
+      enddo
+
+      do k=1,nk
+        rdsf(k) = 1.0/(sigmaf(k+1)-sigmaf(k))
+      enddo
+
+!-----------------------------------------------------------------------
+
+      end subroutine init_terrain
+
+!-----------------------------------------------------------------------
+!  zh, zf and the metric terms from the terrain zs (interior points;
+!  ghost points from the boundary conditions and the neighbours).
+!  Also called by tmove_step (terrmove.F) as a moving domain carries the
+!  terrain along.
+!-----------------------------------------------------------------------
+
+      subroutine terrain_metrics(uh,uf,vh,vf,sigma,sigmaf,zh,zf,zs,     &
+                                 gz,rgz,gzu,rgzu,gzv,rgzv,dzdx,dzdy,    &
+                                 gx,gxu,gy,gyv,reqs_p,                  &
+                                 west,newwest,east,neweast,             &
+                                 south,newsouth,north,newnorth)
+
+      use input
+      use constants
+      use bc_module
+      use adv_routines , only : zsgrad
+      use comm_module
+#ifdef MPI
+      use mpi
+#endif
+      implicit none
+
+      real, intent(in), dimension(ib:ie) :: uh
+      real, intent(in), dimension(ib:ie+1) :: uf
+      real, intent(in), dimension(jb:je) :: vh
+      real, intent(in), dimension(jb:je+1) :: vf
+      real, intent(in), dimension(kb:ke) :: sigma
+      real, intent(in), dimension(kb:ke+1) :: sigmaf
+      real, intent(inout), dimension(ib:ie,jb:je,kb:ke) :: zh
+      real, intent(inout), dimension(ib:ie,jb:je,kb:ke+1) :: zf
+      real, intent(inout), dimension(ib:ie,jb:je) :: zs
+      real, intent(inout), dimension(itb:ite,jtb:jte) :: gz,rgz,gzu,rgzu,gzv,rgzv,dzdx,dzdy
+      real, intent(inout), dimension(itb:ite,jtb:jte,ktb:kte) :: gx,gxu,gy,gyv
+      integer, intent(inout), dimension(rmp) :: reqs_p
+      real, intent(inout), dimension(cmp,jmp) :: west,newwest,east,neweast
+      real, intent(inout), dimension(imp,cmp) :: south,newsouth,north,newnorth
+
+      integer :: i,j,k
+
+      ! moving domain over terrain (tmove):  zs is the external terrain at
+      ! every point, ghost points included (the same values on every
+      ! processor), so the edges of the domain see the terrain beyond them
+      IF( .not. tmove )THEN
         call bc2d(zs)
 #ifdef MPI
         nf=0
@@ -179,15 +264,7 @@
         call bc2d(zs)
         call getcorner3_2d(zs)
 #endif
-
-        zt = maxz
-        rzt = 1.0/maxz
-
-        if(dowr) write(outfile,*)
-        do k=1,nk+1
-          if(dowr) write(outfile,*) '  sigmaf:',k,sigmaf(k)
-        enddo
-        if(dowr) write(outfile,*)
+      ENDIF
 
         do k=1,nk
         do j=jb,je
@@ -283,31 +360,8 @@
         enddo
         enddo
 
-        if(dowr) write(outfile,*)
-        do i=ib,ie
-          if(dowr) write(outfile,*) '  zs at nj/2:',i,zs(i,nj/2)
-        enddo
-        if(dowr) write(outfile,*)
+      end subroutine terrain_metrics
 
-        if(dowr) write(outfile,*)
-        do j=jb,je
-          if(dowr) write(outfile,*) '  zs at ni/2:',j,zs(ni/2,j)
-        enddo
-        if(dowr) write(outfile,*)
-
-!---------------------------------------
-
-      do k=2,nk
-        rds(k) = 1.0/(sigma(k)-sigma(k-1))
-      enddo
-
-      do k=1,nk
-        rdsf(k) = 1.0/(sigmaf(k+1)-sigmaf(k))
-      enddo
-
-!-----------------------------------------------------------------------
-
-      end subroutine init_terrain
 
 
   END MODULE init_terrain_module

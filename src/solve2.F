@@ -141,6 +141,7 @@
       use soundcb_module, only : soundcb
       use anelp_module, only : anelp
       use misclibs, only : calccflquick,getdiv,getdivx,pdefq,check_for_stop
+      use tmove_module, only : tmove_gridvel,tmove_baserate
       use module_mp_nssl_2mom, only : zscale, nssl_2mom_driver
       use ib_module, only : ibib,ieib,jbib,jeib,kbib,keib,kmaxib,zero_out_w
       use ib7_module, only : ib7_tke,ib7_mixflux
@@ -607,6 +608,9 @@
       ENDDO
 
     ENDIF
+    ! moving domain over terrain (terrmove.F):  the coordinate surfaces
+    ! move with the ground;  their own motion out of the vertical flux
+    if( terrain_flag .and. tmove ) call tmove_gridvel(rrw,rf0,sigmaf,0,ni+1,0,nj+1)
     ! buildings, cut cells (ib_init = 7, ib_smooth = 2):  mixture fluxes
     IF( do_ib .and. ib_init.eq.7 ) call ib7_mixflux(rru,rrv,rrw,rho0)
     if(timestats.ge.1) time_advs=time_advs+mytime()
@@ -1515,6 +1519,9 @@
           if(timestats.ge.1) time_misc=time_misc+mytime()
         ENDIF
 
+
+      ! moving domain over terrain:  less the change of th0 at the point
+      if( tmove ) call tmove_baserate(thten,th0,zh,sigma,-1.0,1,ni,1,nj)
 
       !$omp parallel do default(shared)   &
       !$omp private(i,j,k)

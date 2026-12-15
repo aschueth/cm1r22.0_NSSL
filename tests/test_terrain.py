@@ -29,6 +29,23 @@ cases:
               (Nh/U = 0.4) for 3 h:  mountain waves, ext_terrain = 1 vs
               stock CM1 (open boundaries), and linear theory (w at the
               ground, u w momentum flux)
+    regt      static terrain (the supercell over the ridge, 1 h) is
+              bit-identical to a build without the moving-terrain code
+              (3rd argument)
+    mrest     resting, stable atmosphere over a 1 km bell hill, the domain
+              moving at 5 m/s (the terrain moves through the grid), 3 h:
+              spurious ground-relative winds, vs the same with a fixed
+              domain
+    mslip     as mhill (fixed vs 5 m/s, 2 h) with a semi-slip lower
+              boundary (bbc = 3, sfcmodel = 1, z0 = 0.1 m):  drag, w, u, and
+              the friction velocity ust near the hill
+    mhill     Galilean invariance:  U = 10 m/s over a 400 m bell hill, a
+              fixed domain vs domains moving at 5 m/s (3 h) and 10 m/s
+              (1.5 h;  no flow relative to the grid):  the surface drag,
+              and w near the hill in ground-relative coordinates
+    mrst      the supercell over the ridge on a domain moving at 5 m/s, 1 h:
+              restarts (binary and netCDF, from 30 min) and np processors
+              (2nd argument) reproduce the full run bit for bit
 """
 import glob, os, sys
 import numpy as np
@@ -192,15 +209,33 @@ def drift(name, margin=12):
     return rows
 
 
-def drag(name):
-    """x pressure drag on the terrain, sum of p dzs/dx at the lowest level (N)"""
+def drag(name, umove=0.0, x0=None, half=30.0):
+    """x pressure drag on the terrain, sum of p' dzs/dx at the lowest level (N).
+    x0 (km, ground coordinates):  only within half (km) of the terrain at x0,
+    for a domain moving at umove;  p' is the pressure minus that of the
+    environment (the first output's westmost column) at the same height"""
     out = []
-    for f in outs(name)[1:]:
+    fs = outs(name)
+    n0 = netCDF4.Dataset(fs[0])
+    jm = n0["prs"].shape[2] // 2
+    zr = np.asarray(n0["zhval"][0, :, jm, 1], "f8") if "zhval" in n0.variables else None
+    lpr = np.log(np.asarray(n0["prs"][0, :, jm, 1], "f8"))
+    for f in fs[1:]:
         nc = netCDF4.Dataset(f)
         zs = np.asarray(nc["zs"][:], "f8").squeeze()
         p = np.asarray(nc["prs"][0, 0], "f8")
-        dx = float(nc["xh"][1] - nc["xh"][0]) * (1000.0 if float(nc["xh"][1] - nc["xh"][0]) < 50 else 1.0)
-        out.append((p * np.gradient(zs, dx, axis=1)).sum() * dx * dx)
+        xh = np.asarray(nc["xh"][:], "f8")
+        dxk = float(xh[1] - xh[0])
+        dx = dxk * (1000.0 if dxk < 50 else 1.0)
+        if zr is not None:
+            z = np.asarray(nc["zhval"][0, 0], "f8")
+            p = p - np.exp(np.interp(z, zr, lpr))
+        g = p * np.gradient(zs, dx, axis=1)
+        if x0 is not None:
+            t = float(nc["time"][0])
+            xc = x0 - umove * t / 1000.0
+            g = g[:, np.abs(xh - xc) <= half]
+        out.append(g.sum() * dx * dx)
     return out
 
 
@@ -214,6 +249,52 @@ def diff(a, b, vars_=("u", "v", "w", "th", "prs")):
                 d = np.abs(np.asarray(na[v][:], "f8") - np.asarray(nb[v][:], "f8")).max()
                 out[v] = max(out.get(v, 0.0), d)
     return out
+
+
+def bell_at(h0, a, x0, base=300.0):
+    def h(X, Y):
+        return base + h0 / (1.0 + ((X - x0) ** 2 + Y ** 2) / a ** 2) ** 1.5
+    return h
+
+
+def shifted(name_m, name_f, umove, var="w", win=(5.0, 45.0, -20.0, 20.0), zmax=12000.0, u0=0.0):
+    """ground-relative comparison (u:  of u - u0, the output u being relative
+    to the domain):  the field of the moving run name_m and
+    of the fixed run name_f at each common output time, in the window
+    (x1, x2, y1, y2 in km, ground coordinates) below zmax (m AGL-free:  model
+    levels whose sigma < zmax);  rows of (t, rms fixed, rms difference)"""
+    rows = []
+    ff = {round(float(netCDF4.Dataset(f)["time"][0])): f for f in outs(name_f)}
+    for fm in outs(name_m):
+        nm = netCDF4.Dataset(fm)
+        t = round(float(nm["time"][0]))
+        if t == 0 or t not in ff:
+            continue
+        nf = netCDF4.Dataset(ff[t])
+        xh = np.asarray(nf["xh"][:], "f8")
+        yh = np.asarray(nf["yh"][:], "f8")
+        dx = xh[1] - xh[0]
+        sh = int(round(umove * t / 1000.0 / dx))      # cells the domain has moved
+        a = np.asarray(nf[var][0], "f8")
+        b = np.asarray(nm[var][0], "f8")
+        zv = np.asarray(nf["zh"][:] if "zh" in nf.variables else nf["z"][:], "f8")
+        kk = np.where(zv < zmax / 1000.0 if zv.max() < 100 else zv < zmax)[0]
+        ii = np.where((xh >= win[0]) & (xh <= win[1]))[0]
+        jj = np.where((yh >= win[2]) & (yh <= win[3]))[0]
+        if a.ndim == 2:
+            A = a[jj][:, ii]
+            B = b[jj][:, ii - sh]
+            rows.append((t, float(np.sqrt(np.mean(A ** 2))), float(np.sqrt(np.mean((A - B) ** 2)))))
+            continue
+        if var == "w":
+            kk = np.append(kk, kk[-1] + 1)
+        A = a[kk][:, jj][:, :, ii]
+        B = b[kk][:, jj][:, :, ii - sh]
+        if var == "u":
+            A = A - u0
+            B = B + umove - u0
+        rows.append((t, float(np.sqrt(np.mean(A ** 2))), float(np.sqrt(np.mean((A - B) ** 2)))))
+    return rows
 
 
 def main(case, np_, base_exe):
@@ -383,6 +464,126 @@ def main(case, np_, base_exe):
             for f in outs("ter_rst_full2"):
                 ok &= compare("ter_rst_full2", "ter_rst_np%d" % np_, os.path.basename(f)) == 0.0
             ok &= compare("ter_rst_full2", "ter_rst_np%d" % np_, "cm1rst_000002.nc",
+                          skip=RST_BOOK + MPI_BOOK) == 0.0
+    elif case == "regt":
+        if not base_exe:
+            raise SystemExit("regt needs the baseline cm1.exe (3rd argument)")
+        env = sw.wk_env(du=-7.0, dv=-3.0)
+        def bub(X, Y, Z):
+            beta = np.sqrt((X / 1e4) ** 2 + (Y / 1e4) ** 2 + ((Z - 1400.0) / 1400.0) ** 2)
+            return np.where(beta < 1.0, np.cos(0.5 * np.pi * beta) ** 2, 0.0)
+        ridge = lambda X, Y: 800.0 * np.exp(-((X - 30e3) / 8e3) ** 2)
+        pr = make_ext("sc_ridge", ridge, env, hours=(0, 3), bubble=bub, nx=170, ny=130)
+        st = dict(nx=140, ny=100, nz=50, dz=400.0, timax=3600.0, tapfrq=900.0, zd=15000.0,
+                  imoist=1, ptype=5, output_rain=1, output_dbz=1)
+        ext_run("ter_regt_new", pr, st, 1)
+        s2 = dict(IDEAL, **st)
+        s2.update(ext_read=1, ext_type="'wrf'", ext_files="'%s'" % os.path.basename(pr),
+                  ext_terrain=1, terrain_flag=True)
+        run("ter_regt_base", base_exe, s2, np=1, files=[pr])
+        for f in outs("ter_regt_base"):
+            ok &= compare("ter_regt_base", "ter_regt_new", os.path.basename(f)) == 0.0
+    elif case == "mrest":
+        env = sw.stable_env()
+        h = bell_at(1000.0, 10000.0, 25000.0)
+        p = make_ext("mrest", h, env, hours=(0, 3), nx=240)
+        st = dict(nx=120, ny=120, timax=10800.0)
+        ext_run("ter_mrest_fix", p, st, np_)
+        ext_run("ter_mrest_mov", p, dict(st, imove=1, umove=5.0), np_)
+        worst = {}
+        for name in ("ter_mrest_fix", "ter_mrest_mov"):
+            print("  %s  (ground-relative):" % name)
+            w = winds(name)
+            for t, du, dv, ww in w:
+                print("    t = %6.0f s   max |u - u(0)| %.4f   |v| %.4f   |w| %.4f m/s" % (t, du, dv, ww))
+            worst[name] = max(max(r[1], r[2]) for r in w)
+        w = winds("ter_mrest_mov")
+        print("  moving:  spurious |u|, |v| < 0.05 m/s:  max %.4f  (fixed %.4f)" %
+              (worst["ter_mrest_mov"], worst["ter_mrest_fix"]))
+        ok &= worst["ter_mrest_mov"] < 0.05
+        ok &= w[-1][1] < 1.5 * max(r[1] for r in w[:len(w) // 2 + 1])
+    elif case == "mhill":
+        env = sw.stable_env(u0=10.0)
+        h = bell_at(400.0, 10000.0, 25000.0)
+        p = make_ext("mhill", h, env, hours=(0, 3), nx=240)
+        st = dict(nx=120, ny=120, timax=10800.0)
+        ext_run("ter_mhill_fix", p, st, np_)
+        ext_run("ter_mhill_m5", p, dict(st, imove=1, umove=5.0), np_)
+        ext_run("ter_mhill_m10", p, dict(st, imove=1, umove=10.0, timax=5400.0), np_)
+        dl = np.pi / 4 * 1.17 * 0.01 * 10.0 * 400.0 ** 2 * 1.0e4
+        dr = {n: drag(n, um, 25.0) for n, um in (("ter_mhill_fix", 0.0), ("ter_mhill_m5", 5.0),
+                                                 ("ter_mhill_m10", 10.0))}
+        for n, d in dr.items():
+            print("  %-15s drag (1e8 N) %s   (linear %.3f)" % (n, " ".join("%.3f" % x for x in np.array(d) / 1e8), dl / 1e8))
+        for n, um in (("ter_mhill_m5", 5.0), ("ter_mhill_m10", 10.0)):
+            m = len(dr[n])
+            rel = [abs(a / b - 1.0) for a, b in zip(dr[n], dr["ter_mhill_fix"][:m])]
+            print("  %s vs fixed:  drag, relative difference %s" % (n, " ".join("%.3f" % x for x in rel)))
+            ok &= max(rel[1:]) < 0.05
+            for var in ("w", "u"):
+                rows = shifted(n, "ter_mhill_fix", um, var=var, u0=10.0)
+                print("  %s vs fixed:  %s near the hill (ground-relative), rms fixed / rms difference:  %s" %
+                      (n, var, "  ".join("t=%d %.4f/%.4f" % r for r in rows)))
+                ok &= all(r[2] < 0.1 * r[1] for r in rows if r[0] >= 3600)
+    elif case == "mslip":
+        # as mhill, with surface friction:  semi-slip lower boundary (bbc = 3,
+        # sfcmodel = 1, z0 = 0.1 m, no heat fluxes);  the stress uses the
+        # ground-relative wind (u + umove), so a domain moving at 5 m/s must
+        # reproduce the fixed one
+        env = sw.stable_env(u0=10.0)
+        h = bell_at(400.0, 10000.0, 25000.0)
+        p = make_ext("mslip", h, env, hours=(0, 3), nx=240)
+        st = dict(nx=120, ny=120, timax=7200.0, bbc=3, sfcmodel=1, isfcflx=0,
+                  set_znt=1, cnst_znt=0.1, output_sfcdiags=1)
+        ext_run("ter_mslip_fix", p, st, np_)
+        ext_run("ter_mslip_m5", p, dict(st, imove=1, umove=5.0), np_)
+        # the same over flat ground:  how much of the difference is the moving
+        # frame itself (advection relative to the grid) with a friction layer
+        pf = make_ext("mslipflat", lambda X, Y: 300.0 + 0.0 * X, env, hours=(0, 3), nx=240)
+        ext_run("ter_mslipflat_fix", pf, st, np_)
+        ext_run("ter_mslipflat_m5", pf, dict(st, imove=1, umove=5.0), np_)
+        for var in ("u", "ust"):
+            rows = shifted("ter_mslipflat_m5", "ter_mslipflat_fix", 5.0, var=var, u0=10.0)
+            print("  flat ground, m5 vs fixed:  %s, rms fixed / rms difference:  %s" %
+                  (var, "  ".join("t=%d %.4f/%.4f" % r for r in rows)))
+        dr = {n: drag(n, um, 25.0) for n, um in (("ter_mslip_fix", 0.0), ("ter_mslip_m5", 5.0))}
+        for n, d in dr.items():
+            print("  %-15s drag (1e8 N) %s" % (n, " ".join("%.3f" % x for x in np.array(d) / 1e8)))
+        rel = [abs(a / b - 1.0) for a, b in zip(dr["ter_mslip_m5"], dr["ter_mslip_fix"])]
+        print("  ter_mslip_m5 vs fixed:  drag, relative difference %s" % " ".join("%.3f" % x for x in rel))
+        ok &= max(rel[1:]) < 0.05
+        for var in ("w", "u", "ust"):
+            rows = shifted("ter_mslip_m5", "ter_mslip_fix", 5.0, var=var, u0=10.0)
+            print("  ter_mslip_m5 vs fixed:  %s near the hill (ground-relative), rms fixed / rms difference:  %s" %
+                  (var, "  ".join("t=%d %.4f/%.4f" % r for r in rows)))
+            ok &= all(r[2] < 0.1 * r[1] for r in rows if r[0] >= 3600)
+    elif case == "mrst":
+        env = sw.wk_env(du=-7.0, dv=-3.0)
+        def bub(X, Y, Z):
+            beta = np.sqrt((X / 1e4) ** 2 + (Y / 1e4) ** 2 + ((Z - 1400.0) / 1400.0) ** 2)
+            return np.where(beta < 1.0, np.cos(0.5 * np.pi * beta) ** 2, 0.0)
+        ridge = lambda X, Y: 800.0 * np.exp(-((X - 30e3) / 8e3) ** 2)
+        pr = make_ext("sc_ridge_m", ridge, env, hours=(0, 3), bubble=bub, nx=220, ny=130)
+        st = dict(nx=140, ny=100, nz=50, dz=400.0, timax=3600.0, tapfrq=900.0, zd=15000.0,
+                  imoist=1, ptype=5, output_rain=1, output_dbz=1, rstfrq=1800.0,
+                  imove=1, umove=5.0, vmove=0.0)
+        for fmt in (1, 2):
+            full = "ter_mrst_full%d" % fmt
+            ext_run(full, pr, dict(st, restart_format=fmt), 1)
+            s2 = dict(IDEAL, **dict(st, restart_format=fmt, irst=1, rstnum=1))
+            s2.update(ext_read=1, ext_type="'wrf'", ext_files="'%s'" % os.path.basename(pr),
+                      ext_terrain=1, terrain_flag=True)
+            run("ter_mrst_rst%d" % fmt, EXE, s2, np=1, files=[pr], restart_from=full)
+            for f in outs("ter_mrst_rst%d" % fmt):
+                ok &= compare(full, "ter_mrst_rst%d" % fmt, os.path.basename(f)) == 0.0
+            if fmt == 2:
+                ok &= compare(full, "ter_mrst_rst2", "cm1rst_000002.nc", skip=RST_BOOK) == 0.0
+        if np_ > 1:
+            ext_run("ter_mrst_np%d" % np_, pr, dict(st, restart_format=2), np_)
+            ok &= len(outs("ter_mrst_np%d" % np_)) == len(outs("ter_mrst_full2")) > 0
+            for f in outs("ter_mrst_full2"):
+                ok &= compare("ter_mrst_full2", "ter_mrst_np%d" % np_, os.path.basename(f)) == 0.0
+            ok &= compare("ter_mrst_full2", "ter_mrst_np%d" % np_, "cm1rst_000002.nc",
                           skip=RST_BOOK + MPI_BOOK) == 0.0
     else:
         raise SystemExit(__doc__)

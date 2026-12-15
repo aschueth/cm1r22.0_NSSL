@@ -60,7 +60,8 @@
   implicit none
 
   private
-  public :: nest_write_step, nest_read_init, nest_ic, nest_ic2, nest_need,  &
+  public :: nest_newbase,                                                  &
+            nest_write_step, nest_read_init, nest_ic, nest_ic2, nest_need,  &
             nest_fill_all, nest_ghost_u, nest_ghost_v, nest_ghost_w,  &
             nest_ghost_s, nest_bnd_uv, nest_relax, nest_refill,       &
             nest_sfc_ic, nest_sfc_move
@@ -1411,6 +1412,25 @@
       call interpr(rgn(s)%v,rgn(s)%i1,rgn(s)%i2,rgn(s)%j1,rgn(s)%j2+1,pnz,bnn(ib,1,s),ib,ie,1,1,nk,ixs,wxs,jybn,wybn,kzs,wzs,addv)
 
       end subroutine reinterp
+
+!-----------------------------------------------------------------------
+!  ext_terrain = 1 on a moving domain (terrmove.F):  the base state of
+!  each column changes as the terrain moves through the grid;  the
+!  records are re-interpolated (reposition) relative to the new one
+
+      subroutine nest_newbase(th0,pi0)
+      real, intent(in), dimension(ib:ie,jb:je,kb:ke) :: th0,pi0
+      integer :: i,j,k
+      if( .not. allocated(th0n) ) return
+      do k=1,nk
+      do j=jb,je
+      do i=ib,ie
+        th0n(i,j,k) = th0(i,j,k)
+        pi0n(i,j,k) = pi0(i,j,k)
+      enddo
+      enddo
+      enddo
+      end subroutine nest_newbase
 
 !-----------------------------------------------------------------------
 !  ext_terrain = 1:  theta', pi' of slot s from the full fields

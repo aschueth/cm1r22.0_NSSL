@@ -38,6 +38,7 @@
       use writeout_module, only : writeout
       use restart_write_module, only : restart_write
       use restart_read_module, only : restart_read
+      use tmove_module, only : tmove_bc, tmove_step
       use radiation_module, only : radiation_driver
       use radtrns3d_module, only : nrad2d,n2d_radiat,n3d_radiat
       use domaindiag_module, only : domaindiag
@@ -999,6 +1000,9 @@
 
       if( .not. allocated( zs ) ) allocate(   zs(ib:ie,jb:je) )
       zs = 0.0
+      ! moving domain over terrain (terrmove.F):  rate of change of zs
+      if( .not. allocated( dzsdt ) ) allocate( dzsdt(ib:ie,jb:je) )
+      dzsdt = 0.0
       if( .not. allocated( gz ) ) allocate(   gz(itb:ite,jtb:jte) )
       gz = 0.0
       if( .not. allocated( rgz ) ) allocate(  rgz(itb:ite,jtb:jte) )
@@ -2701,6 +2705,21 @@
         if(dowr) write(outfile,*)
         if(dowr) write(outfile,*) '  time spent in subroutine restart_read = ',time_rstread,' seconds '
         if(dowr) write(outfile,*)
+        ! moving domain over terrain:  the terrain, coordinate and base state
+        ! at the restart position (terrmove.F)
+        if( tmove ) call tmove_step(2,dt,domainlocx,domainlocy,xh,yh,uh,uf,vh,vf,sigma,sigmaf,     &
+                   zh,zf,zs,gz,rgz,gzu,rgzu,gzv,rgzv,dzdx,dzdy,gx,gxu,gy,gyv,                    &
+                   mh,rmh,mf,rmf,c1,c2,tauh,taus,tauf,                                           &
+                   pi0,prs0,rho0,thv0,th0,rth0,qv0,qc0,qi0,rr0,rf0,rrf0,dum1,dum2,               &
+                   rho0s,pi0s,prs0s,rth0s,u0,v0,thrd,                                            &
+                   ua,u3d,va,v3d,wa,w3d,ppi,pp3d,tha,th3d,ppx,qa,q3d,tkea,tke3d,pta,pt3d,         &
+                   rho,rr,rf,prs,                                                               &
+                   reqs_u,reqs_v,reqs_p,n3w1,n3w2,n3e1,n3e2,s3w1,s3w2,s3e1,s3e2,                 &
+                   uw31,uw32,ue31,ue32,us31,us32,un31,un32,                                      &
+                   vw31,vw32,ve31,ve32,vs31,vs32,vn31,vn32,                                      &
+                   ww31(1,1,1),ww32(1,1,1),we31(1,1,1),we32(1,1,1),                              &
+                   ws31(1,1,1),ws32(1,1,1),wn31(1,1,1),wn32(1,1,1),                              &
+                   pw1,pw2,pe1,pe2,ps1,ps2,pn1,pn2,nw1,nw2,ne1,ne2,sw1,sw2,se1,se2,reqs_s)
         !  In case user wants to change values on a restart:
         IF( restart_reset_frqtim )THEN 
           if( statfrq.gt.1.0e-6 ) stattim = mtime + statfrq
@@ -3020,6 +3039,9 @@
         ! surface fields from the parent (nest_sfc = 1)
         if( .not. restarted ) call nest_sfc_ic(num_soil_layers,tsk,tmn,tslb,xland,lu_index,mavail,znt,emiss,thc,albd)
       endif
+      ! moving domain over terrain (new runs):  dzsdt, so w at the ground at
+      ! t = 0 includes the terrain's motion (on a restart:  tmove_step above)
+      if( tmove .and. .not. restarted ) call tmove_bc(dt,dble(dt),domainlocx,domainlocy,xh,yh,zs,gz,dzdx,dzdy,ua,va,wa,u3d,v3d,w3d)
 
       call       getset(restarted,mass1,cloudvar,dt,   &
                         xh,rxh,arh1,arh2,uh,ruh,xf,rxf,arf1,arf2,uf,ruf,yh,vh,rvh,yf,vf,rvf, &
@@ -3686,6 +3708,9 @@
         ! one-way nest:  parent records for this time step
         if( nest_read.eq.1 ) call nest_need(mtime,mtime+dbldt,domainlocx,domainlocy)
 
+        ! moving domain over terrain:  the ground's rise during this step (terrmove.F)
+        if( tmove ) call tmove_bc(dt,dbldt,domainlocx,domainlocy,xh,yh,zs,gz,dzdx,dzdy,ua,va,wa,u3d,v3d,w3d)
+
         ! buildings (ib_init = 7):  damage from the wind so far, then the
         ! masks at the middle of this step
         if( do_ib .and. ib_init.eq.7 ) call ib7_damage(ua,va,xh,yh,xf,yf,sigma,domainlocx,domainlocy,dt,mtime)
@@ -4051,6 +4076,25 @@
                        dum2,dum5,dum6,zs,rgzu,rgzv,rds,sigma,         &
                        rdsf,sigmaf,dat1,dat2,dat3,reqt,               &
                        xfref,yfref,dt,mtime,nstep)
+        if(timestats.ge.1) time_misc=time_misc+mytime()
+      ENDIF
+
+        ! moving domain over terrain:  the terrain at the new position, the
+        ! coordinate and base state, theta' and pi' about it (terrmove.F)
+      IF( dosolve .and. tmove )THEN
+        call tmove_step(1,dt,domainlocx,domainlocy,xh,yh,uh,uf,vh,vf,sigma,sigmaf,     &
+                   zh,zf,zs,gz,rgz,gzu,rgzu,gzv,rgzv,dzdx,dzdy,gx,gxu,gy,gyv,                    &
+                   mh,rmh,mf,rmf,c1,c2,tauh,taus,tauf,                                           &
+                   pi0,prs0,rho0,thv0,th0,rth0,qv0,qc0,qi0,rr0,rf0,rrf0,dum1,dum2,               &
+                   rho0s,pi0s,prs0s,rth0s,u0,v0,thrd,                                            &
+                   ua,u3d,va,v3d,wa,w3d,ppi,pp3d,tha,th3d,ppx,qa,q3d,tkea,tke3d,pta,pt3d,         &
+                   rho,rr,rf,prs,                                                               &
+                   reqs_u,reqs_v,reqs_p,n3w1,n3w2,n3e1,n3e2,s3w1,s3w2,s3e1,s3e2,                 &
+                   uw31,uw32,ue31,ue32,us31,us32,un31,un32,                                      &
+                   vw31,vw32,ve31,ve32,vs31,vs32,vn31,vn32,                                      &
+                   ww31(1,1,1),ww32(1,1,1),we31(1,1,1),we32(1,1,1),                              &
+                   ws31(1,1,1),ws32(1,1,1),wn31(1,1,1),wn32(1,1,1),                              &
+                   pw1,pw2,pe1,pe2,ps1,ps2,pn1,pn2,nw1,nw2,ne1,ne2,sw1,sw2,se1,se2,reqs_s)
         if(timestats.ge.1) time_misc=time_misc+mytime()
       ENDIF
 

@@ -1184,7 +1184,7 @@
       subroutine bcwsfc(gz,dzdx,dzdy,u,v,w)
 
       use input, only : ib,ie,jb,je,kb,ke,ni,nj,ngt,  &
-                        itb,ite,jtb,jte,              &
+                        itb,ite,jtb,jte,tmove,dzsdt,  &
                         timestats,time_bc,mytime
 
       implicit none
@@ -1199,6 +1199,7 @@
 
 !-----------------------------------------------------------------------
 
+    IF( .not. tmove )THEN
 !$omp parallel do default(shared)  &
 !$omp private(i,j)
       do j=1-ngt,nj+ngt
@@ -1207,6 +1208,19 @@
                         +( v(i,j,1)+v(i,j+1,1) )*dzdy(i,j) )*gz(i,j)
       enddo
       enddo
+    ELSE
+      ! moving domain over terrain (terrmove.F):  the ground also rises
+      ! (falls) at dzsdt as the terrain moves through the grid
+!$omp parallel do default(shared)  &
+!$omp private(i,j)
+      do j=1-ngt,nj+ngt
+      do i=1-ngt,ni+ngt
+        w(i,j,1) = ( 0.5*( ( u(i,j,1)+u(i+1,j,1) )*dzdx(i,j)  &
+                          +( v(i,j,1)+v(i,j+1,1) )*dzdy(i,j) )  &
+                     + dzsdt(i,j) )*gz(i,j)
+      enddo
+      enddo
+    ENDIF
 
 !-----------------------------------------------------------------------
 

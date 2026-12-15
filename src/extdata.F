@@ -58,7 +58,7 @@
   implicit none
 
   private
-  public :: ext_init, ext_write, ext_sfc_land, ext_sfc_soil, ext_terrain_init
+  public :: ext_init, ext_write, ext_sfc_land, ext_sfc_soil, ext_terrain_init, ext_terrain_at
 
   character(len=*), parameter :: extfile = 'cm1ext.nc'
   character(len=*), parameter, public :: ext_sndfile = 'input_sounding_ext'
@@ -94,6 +94,11 @@
   ! ext_terrain = 1:  height (MSL) of CM1's z = 0;  the first time has been
   ! read (by ext_terrain_init)
   real :: zdat = 0.0
+  ! ext_terrain = 1:  the external terrain above zdat (read window), kept
+  ! for a moving domain (ext_terrain_at)
+  integer :: tnx = 0, tny = 0
+  real, allocatable, dimension(:) :: txw,tyw
+  real, allocatable, dimension(:,:) :: thw
   logical :: tread = .false.
   real, allocatable, dimension(:) :: zcol_h,zcol_f
 
@@ -231,10 +236,6 @@
       real, intent(in), dimension(jb:je) :: yh
       real, intent(inout), dimension(ib:ie,jb:je) :: zs
 
-      integer :: i,j,ii,jj,nwx,nwy
-      real :: fx,fy
-      real, allocatable, dimension(:) :: xw,yw
-      real, allocatable, dimension(:,:) :: hw
 #ifdef MPI
       integer :: ierr
 #endif
@@ -243,8 +244,6 @@
       if(myid.eq.0) print *,'  ext_read = 1 requires netCDF (-DNETCDF) '
       call stopcm1
 #else
-      nwx = 0
-      nwy = 0
       if( myid.eq.0 )then
         print *
         print *,'  ext_read:  external data type = ',trim(ext_type)
@@ -252,39 +251,88 @@
         call read_time(1,.true.)
         tread = .true.
         zdat = minval(hgt)
-        nwx = rnx
-        nwy = rny
+        tnx = rnx
+        tny = rny
         print *,'  ext_terrain = 1:  CM1 terrain from the external data;  z = 0 at ',zdat,' m MSL'
         print *,'                    (external terrain in the read window:  ',zdat,' to ',maxval(hgt),' m)'
       endif
 #ifdef MPI
-      call MPI_BCAST(nwx ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
-      call MPI_BCAST(nwy ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(tnx ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(tny ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(zdat,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
 #endif
-      allocate( xw(nwx), yw(nwy), hw(nwx,nwy) )
+      allocate( txw(tnx), tyw(tny), thw(tnx,tny) )
       if( myid.eq.0 )then
-        xw = wxh
-        yw = wyh
-        hw = hgt - zdat
+        txw = wxh
+        tyw = wyh
+        thw = hgt - zdat
       endif
 #ifdef MPI
-      call MPI_BCAST(xw,nwx    ,MPI_REAL,0,MPI_COMM_WORLD,ierr)
-      call MPI_BCAST(yw,nwy    ,MPI_REAL,0,MPI_COMM_WORLD,ierr)
-      call MPI_BCAST(hw,nwx*nwy,MPI_REAL,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(txw,tnx    ,MPI_REAL,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(tyw,tny    ,MPI_REAL,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(thw,tnx*tny,MPI_REAL,0,MPI_COMM_WORLD,ierr)
 #endif
-      do j=jb,je
-        call locw(yw,nwy,yh(j),jj,fy)
-        do i=ib,ie
-          call locw(xw,nwx,xh(i),ii,fx)
-          zs(i,j) = max( 0.0 , (1.0-fy)*((1.0-fx)*hw(ii,jj  )+fx*hw(ii+1,jj  ))   &
-                              +     fy *((1.0-fx)*hw(ii,jj+1)+fx*hw(ii+1,jj+1)) )
-        enddo
-      enddo
-      deallocate( xw, yw, hw )
+      call ext_terrain_at(xh,yh,0.0d0,0.0d0,zs)
 #endif
 
       end subroutine ext_terrain_init
+
+!-----------------------------------------------------------------------
+!  ext_terrain = 1:  CM1 terrain (above zdat) at every point of this
+!  processor (ghost points included), for the domain displaced by
+!  (dlx,dly) from its initial position:  bilinear in the external grid;
+!  for a moving domain (tmove), cubic (4-point Lagrange, linear at the
+!  edges of the external grid):  the terrain moves through the grid, and
+!  with bilinear interpolation its sampled shape (the height of a peak,
+!  for example) pulses as it passes between external points, which forces
+!  waves of its own.  Both reproduce the external values at its points.
+!-----------------------------------------------------------------------
+
+      subroutine ext_terrain_at(xh,yh,dlx,dly,zs)
+
+      real, intent(in), dimension(ib:ie) :: xh
+      real, intent(in), dimension(jb:je) :: yh
+      double precision, intent(in) :: dlx,dly
+      real, intent(inout), dimension(ib:ie,jb:je) :: zs
+
+      integer :: i,j,ii,jj,p,q,ix,jy
+      real :: fx,fy
+      double precision :: s
+      double precision, dimension(4) :: ax,ay
+
+      IF( .not. tmove )THEN
+
+      do j=jb,je
+        call locw(tyw,tny,real(yh(j)+dly),jj,fy)
+        do i=ib,ie
+          call locw(txw,tnx,real(xh(i)+dlx),ii,fx)
+          zs(i,j) = max( 0.0 , (1.0-fy)*((1.0-fx)*thw(ii,jj  )+fx*thw(ii+1,jj  ))   &
+                              +     fy *((1.0-fx)*thw(ii,jj+1)+fx*thw(ii+1,jj+1)) )
+        enddo
+      enddo
+
+      ELSE
+
+      do j=jb,je
+        call locw(tyw,tny,real(yh(j)+dly),jj,fy)
+        call cubw(tyw,tny,jj,fy,ay,jy)
+        do i=ib,ie
+          call locw(txw,tnx,real(xh(i)+dlx),ii,fx)
+          call cubw(txw,tnx,ii,fx,ax,ix)
+          s = 0.0d0
+          do q=1,4
+          do p=1,4
+            if( ax(p).ne.0.0d0 .and. ay(q).ne.0.0d0 )  &
+              s = s + ay(q)*ax(p)*dble(thw(ix+p-1,jy+q-1))
+          enddo
+          enddo
+          zs(i,j) = max( 0.0 , real(s) )
+        enddo
+      enddo
+
+      ENDIF
+
+      end subroutine ext_terrain_at
 
       subroutine locw(p,n,x,i,w)
       ! p(i) <= x <= p(i+1) (clamped to the ends), w the weight of p(i+1)
@@ -299,6 +347,33 @@
       enddo
       w = max( 0.0 , min( 1.0 , (x-p(i))/(p(i+1)-p(i)) ) )
       end subroutine locw
+
+      subroutine cubw(p,n,i,w,a,i0)
+      ! weights a(1..4) of p(i0..i0+3) for the point p(i)+w*(p(i+1)-p(i)):
+      ! cubic Lagrange through p(i-1..i+2), linear where those do not exist
+      integer, intent(in) :: n,i
+      real, intent(in), dimension(n) :: p
+      real, intent(in) :: w
+      double precision, intent(out), dimension(4) :: a
+      integer, intent(out) :: i0
+      integer :: m,l
+      double precision :: x
+      a = 0.0d0
+      if( i.ge.2 .and. i+2.le.n .and. w.gt.0.0 .and. w.lt.1.0 )then
+        i0 = i-1
+        x = dble(p(i)) + dble(w)*(dble(p(i+1))-dble(p(i)))
+        do m=1,4
+          a(m) = 1.0d0
+          do l=1,4
+            if( l.ne.m ) a(m) = a(m)*(x-dble(p(i0+l-1)))/(dble(p(i0+m-1))-dble(p(i0+l-1)))
+          enddo
+        enddo
+      else
+        i0 = max(1,min(i-1,n-3))
+        a(i-i0+1) = 1.0d0-dble(w)
+        a(i-i0+2) = dble(w)
+      endif
+      end subroutine cubw
 
 !-----------------------------------------------------------------------
 !  After base:  write cm1ext.nc (all times), as perturbations from th0, pi0

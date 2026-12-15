@@ -143,8 +143,10 @@ parent and nest base states may differ. See `README.nest`.
   becomes a one-way nest of the external model.
 - **Base state:** the domain mean of the first time (`isnd = 7`).
 - **Terrain:** `ext_terrain = 1` (with `terrain_flag = .true.`) uses the
-  external terrain as CM1's terrain, on terrain-following levels, for a
-  fixed domain. The default (`ext_terrain = 0`) flattens it.
+  external terrain as CM1's terrain, on terrain-following levels. The
+  domain may be fixed or moving (`imove`, `automove`): over a moving domain
+  the terrain moves through the grid, and the levels move with the ground
+  (`src/terrmove.F`). The default (`ext_terrain = 0`) flattens it.
 - **Hydrometeors:** matched by name.
 - **Surface:** land and soil fields are taken from the external model.
   `ext_mavail = 2` (the default) sets the moisture availability so that

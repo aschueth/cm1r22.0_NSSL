@@ -423,6 +423,11 @@
       real :: ext_zflat,ext_margin
       integer :: ext_mavail,ext_terrain
       namelist /ext_params/ ext_read,ext_type,ext_files,ext_zflat,ext_mavail,ext_margin,ext_terrain
+      ! a moving domain over the external terrain (imove = 1 with
+      ! ext_terrain = 1; terrmove.F):  the terrain moves through the grid,
+      ! dzsdt = rate of change of zs at the grid points during a step
+      logical :: tmove = .false.
+      real, allocatable, dimension(:,:) :: dzsdt
 
 !  End namelists:
 

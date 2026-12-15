@@ -207,7 +207,7 @@
       use input, only : ib,ie,jb,je,kb,ke,ni,nj,nk,itb,ite,jtb,jte,  &
                         terrain_flag,axisymm,                        &
                         rdx,rdy,rdz,smeps,zt,rzt,                    &
-                        timestats,time_divx,mytime
+                        timestats,time_divx,mytime,tmove,dzsdt
 
       implicit none
 
@@ -280,6 +280,14 @@
                 dum3(i,j,nk+1)=0.0
               enddo
               enddo
+              ! moving domain over terrain:  the ground rises at dzsdt (terrmove.F)
+              if( tmove )then
+                do j=1,nj
+                do i=1,ni
+                  dum3(i,j,1)=dzsdt(i,j)
+                enddo
+                enddo
+              endif
             ELSE
               r2 = (sigmaf(k)-sigma(k-1))*rds(k)
               r1 = 1.0-r2
@@ -326,7 +334,7 @@
       use input, only : ib,ie,jb,je,kb,ke,ni,nj,nk,itb,ite,jtb,jte,  &
                         terrain_flag,axisymm,                        &
                         rdx,rdy,rdz,smeps,zt,rzt,                    &
-                        timestats,time_divx,time_advs,mytime
+                        timestats,time_divx,time_advs,mytime,tmove,dzsdt
 
       implicit none
 
@@ -425,6 +433,16 @@
       ENDDO
 
     ENDIF
+    ! moving domain over terrain (terrmove.F):  less the coordinate motion
+    if( terrain_flag .and. tmove )then
+      do k=2,nk
+      do j=1,nj
+      do i=1,ni
+        rrw(i,j,k)=rrw(i,j,k)-rf0(i,j,k)*dzsdt(i,j)*(zt-sigmaf(k))*rzt
+      enddo
+      enddo
+      enddo
+    endif
     if(timestats.ge.1) time_advs=time_advs+mytime()
 
       IF(.not.terrain_flag)THEN
