@@ -104,6 +104,6 @@ def compare(a, b, fname, skip=("time",), quiet=False):
     extra = set(fb.variables) - set(fa.variables) - set(skip)
     bad += [v + " (extra)" for v in sorted(extra)]
     if not quiet:
-        status = "IDENTICAL" if not bad else "DIFFERENT: " + ", ".join(bad[:12])
+        status = "IDENTICAL" if not bad else "DIFFERENT (%d): " % len(bad) + ", ".join(bad[:12]) + (", ..." if len(bad) > 12 else "")
         print("  compare %s: %s vs %s  (%d vars)  %s" % (fname, a, b, nvar, status))
     return worst if not bad or worst > 0 else float("inf")

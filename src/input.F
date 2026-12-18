@@ -422,7 +422,12 @@
       character(len=256), dimension(100) :: ext_files
       real :: ext_zflat,ext_margin
       integer :: ext_mavail,ext_terrain
-      namelist /ext_params/ ext_read,ext_type,ext_files,ext_zflat,ext_mavail,ext_margin,ext_terrain
+      ! ext_terrain = 2:  a high-resolution DEM (eg SRTM, tools/dem_download.py)
+      ! inside the domain, blended to the external terrain at the edges
+      character(len=256) :: ext_dem_file
+      integer :: ext_dem_smooth,ext_dem_blend,ext_dem_sfcadj
+      namelist /ext_params/ ext_read,ext_type,ext_files,ext_zflat,ext_mavail,ext_margin,ext_terrain,  &
+                            ext_dem_file,ext_dem_smooth,ext_dem_blend,ext_dem_sfcadj
       ! a moving domain over the external terrain (imove = 1 with
       ! ext_terrain = 1; terrmove.F):  the terrain moves through the grid,
       ! dzsdt = rate of change of zs at the grid points during a step

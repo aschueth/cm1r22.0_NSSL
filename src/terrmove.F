@@ -148,8 +148,9 @@
       use comm_module
       use misclibs, only : setrho
       use init_terrain_module, only : terrain_metrics
-      use ext_module, only : ext_terrain_at
+      use ext_module, only : ext_terrain_at,ext_terrain_store
       use nest_module, only : nest_newbase
+      use fsbm_cm1, only : fsbm_tho,fsbm_qvo
 #ifdef MPI
       use mpi
 #endif
@@ -207,7 +208,7 @@
         zso(i,j) = zs(i,j)
       enddo
       enddo
-      call ext_terrain_at(xh,yh,dlx,dly,zs)
+      call ext_terrain_store(xh,yh,dlx,dly,zs)
 
       chg = .false.
       do j=jb,je
@@ -234,6 +235,15 @@
         call tmove_baserate(pp3d,pi0,zh,sigma,dt,ib,ie,jb,je)
         call tmove_baserate(ppi ,pi0,zh,sigma,dt,ib,ie,jb,je)
         call tmove_baserate(ppx ,pi0,zh,sigma,dt,ib,ie,jb,je)
+        ! FSBM:  the previous step's full theta and qv at each point (the
+        ! dynamic change of supersaturation is the change at the point
+        ! since then) to the point's new height, as theta' and pi' above
+        if( ptype.eq.60 )then
+          if( minval(fsbm_tho(1:ni,1:nj,1:nk)).gt.0.0 )then
+            call tmove_shiftold(fsbm_tho,zh,sigma,dt)
+            call tmove_shiftold(fsbm_qvo,zh,sigma,dt)
+          endif
+        endif
       endif
 
       ! the coordinate (init_terrain, param.F;  zs is the external terrain
@@ -364,6 +374,16 @@
       call setrho(rho,rr,rf,c1,c2,                                 &
                   pw1,pw2,pe1,pe2,ps1,ps2,pn1,pn2,                 &
                   nw1,nw2,ne1,ne2,sw1,sw2,se1,se2,reqs_s)
+
+    ENDIF
+
+    IF( mode.eq.2 .and. idoles .and. iusetke )THEN
+
+      ! the ghost points of tke as after a step (the corners:  bcw fills
+      ! them from the neighbouring ghost rows, so twice, as in a run:
+      ! here and in getset)
+      call bcw(tke3d,1)
+      call bcw(tkea,1)
 
     ENDIF
 
@@ -804,5 +824,24 @@
         enddo
       enddo
       end subroutine tmove_baserate
+
+!-----------------------------------------------------------------------
+
+      subroutine tmove_shiftold(a,zh,sigma,dt)
+!     A field kept at the interior points from the previous step (FSBM's
+!     theta and qv) to the new heights of the moving coordinate:
+!     a = a + dt*wg*da/dz (tmove_baserate with the field as its own base).
+      use input, only : ib,ie,jb,je,kb,ke,ni,nj,nk
+      implicit none
+      real, intent(inout), dimension(ib:ie,jb:je,kb:ke) :: a
+      real, intent(in), dimension(ib:ie,jb:je,kb:ke) :: zh
+      real, intent(in), dimension(kb:ke) :: sigma
+      real, intent(in) :: dt
+      real, dimension(:,:,:), allocatable :: b
+      allocate( b(ib:ie,jb:je,kb:ke) )
+      b = a
+      call tmove_baserate(a,b,zh,sigma,dt,1,ni,1,nj)
+      deallocate( b )
+      end subroutine tmove_shiftold
 
   END MODULE tmove_module

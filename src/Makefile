@@ -245,7 +245,7 @@ anelp.o: constants.o input.o misclibs.o bc.o poiss.o comm.o
 azimavg.o: input.o constants.o cm1libs.o writeout_nc.o comm.o bc.o
 base.o: constants.o input.o bc.o comm.o goddard.o cm1libs.o getcape.o autotrans.o terrmove.o
 bc.o: constants.o input.o
-cm1.o: constants.o input.o param.o bc.o base.o init3d.o misclibs.o solve1.o solve2.o solve3.o pdcomp.o diff2.o turb.o statpack.o writeout.o restart_write.o restart_read.o radiation_driver.o radtrns3d.o domaindiag.o azimavg.o hifrq.o parcel.o init_physics.o init_surface.o mp_driver.o ib_module.o eddy_recycle.o lsnudge.o nest.o extdata.o autotrans.o tornado.o tor_recycle.o tlm.o ib7.o heatsrc.o terrmove.o
+cm1.o: constants.o input.o param.o bc.o base.o init3d.o misclibs.o solve1.o solve2.o solve3.o pdcomp.o diff2.o turb.o statpack.o writeout.o restart_write.o restart_read.o radiation_driver.o radtrns3d.o domaindiag.o azimavg.o hifrq.o parcel.o init_physics.o init_surface.o mp_driver.o ib_module.o eddy_recycle.o lsnudge.o nest.o extdata.o autotrans.o tornado.o tor_recycle.o tlm.o ib7.o heatsrc.o terrmove.o mp_sdm.o
 cm1libs.o: input.o constants.o
 comm.o: input.o bc.o
 diff2.o: input.o
@@ -287,7 +287,7 @@ pdef.o: input.o bc.o comm.o
 pdcomp.o: constants.o input.o poiss.o ib_module.o
 poiss.o: input.o singleton.o
 rad_rrtmgp.o: input.o constants.o module_ra_rrtmg_lw.o
-nest.o: constants.o input.o bc.o init_surface.o
+nest.o: constants.o input.o bc.o init_surface.o extdata.o
 tornado.o: constants.o input.o
 tor_recycle.o: input.o tornado.o
 tlm.o: constants.o input.o sfcphys.o
@@ -331,4 +331,4 @@ module_mp_fast_sbm.o: module_mp_SBM_polar_radar.o sbm_wrf_compat.o module_ra_etc
 mp_fsbm.o: input.o constants.o comm.o module_mp_fast_sbm.o
 mp_sdm.o: input.o constants.o comm.o
 heatsrc.o: input.o
-terrmove.o: constants.o input.o bc.o comm.o cm1libs.o misclibs.o init_terrain.o extdata.o nest.o autotrans.o
+terrmove.o: constants.o input.o bc.o comm.o cm1libs.o misclibs.o init_terrain.o extdata.o nest.o autotrans.o mp_fsbm.o

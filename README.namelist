@@ -2536,7 +2536,7 @@
   ext_zflat    -  Height (m above ground) over which the terrain is
                   flattened (default 5000).  Below it, profiles follow
                   the ground; above it, they are at fixed height.
-                  Not used with ext_terrain = 1.
+                  Not used with ext_terrain = 1 or 2.
 
   ext_mavail   -  Surface moisture availability (mavail, held fixed in
                   the run) on land:
@@ -2564,6 +2564,31 @@
                       the domain may move (imove, automove:  the terrain
                       moves through the grid);  no nest_write.  See
                       README.extdata.
+                  2 = as 1, with a high-resolution DEM (ext_dem_file,
+                      eg SRTM from tools/dem_download.py) inside the
+                      domain, blended to the external terrain at its
+                      edges;  the external data are interpolated in
+                      height to CM1's levels.  See README.extdata.
+
+  ext_dem_file   -  ext_terrain = 2:  the DEM file (netCDF:  lat, lon,
+                    elevation(lat,lon) in m MSL).  Default 'dem.nc'.
+
+  ext_dem_smooth -  ext_terrain = 2:  passes of a 1-2-1 filter (in x and
+                    in y) over the DEM averaged to CM1's grid spacing.
+                    Default 2.
+
+  ext_dem_blend  -  ext_terrain = 2:  width (cells) over which the DEM
+                    replaces the external terrain, inside the outermost
+                    row of cells (sin**2).  Default -1:  nest_nrelax.
+
+  ext_dem_sfcadj -  ext_terrain = 2, sfcmodel >= 1:  1 = shift the skin,
+                    soil and deep soil temperatures on land by the change
+                    of the air temperature at the lowest level that the
+                    DEM's terrain made (so the external model's sensible
+                    heat flux is kept), and rescale the moisture
+                    availability so the latent heat flux is kept too
+                    (README.extdata);  0 = the external model's values at
+                    its own ground height.  Default 1.
 
   The domain is centred at (ctrlat, ctrlon), with x and y along the
   external grid.  The model date and time are set to the first external
@@ -2899,8 +2924,10 @@
   ice with more than 10 monomers qs, the rest qi.  Reflectivity
   (output_dbz) is computed from the super-droplets (Rayleigh;  ice as
   melted spheres times 0.224).  Surface precipitation:  rain, prate.
-  Needs flat terrain, a uniform horizontal grid, eqtset = 1 (set
-  automatically);  lateral boundaries periodic, or open (super-droplets
+  Needs a uniform horizontal grid and eqtset = 1 (set automatically);
+  with terrain the super-droplets' heights are in the terrain-following
+  coordinate (they move with sigma-dot, and keep their heights when a
+  moving domain's coordinate moves over the terrain);  lateral boundaries periodic, or open (super-droplets
   that leave are removed;  none flow in).  The super-droplets of a
   restart go to cm1rst_sdm_XXXXXX.dat (one file, any number of
   processors can read it).  Results do not depend on the number of
@@ -2917,7 +2944,8 @@
                        125 m cubed:  8 per cell of a 125-m grid)
   sdm_zlower, sdm_zupper - super-droplets are made between these heights
                        (m);  above sdm_zupper they are removed
-                       (default 0, and the model top)
+                       (default 0, and the model top;  with terrain,
+                       heights of the terrain-following coordinate)
   sdm_aslset        -  soluble aerosol:  -1 = (NH4)2SO4, van Zanten et al.
                        2010 modes;  1 = (NH4)2SO4, Derksen et al. 2009;
                        2 = NaCl;  3 or -3 = both;  12 = NaCl only

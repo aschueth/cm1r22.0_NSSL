@@ -844,6 +844,9 @@ call MPI_BCAST(Z_kalman_1d,1,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,mpierr)! send
   subroutine start_motion_supercell(u0,ua,u3d,v0,va,v3d,ug,vg,sigmaf)
   use input
   use tlm_module, only : tlm_shift
+#ifdef MPI
+  use mpi
+#endif
   implicit none
   real, intent(inout), dimension(ib:ie+1,jb:je,kb:ke) :: u0,ua,u3d
   real, intent(inout), dimension(ib:ie,jb:je+1,kb:ke) :: v0,va,v3d
@@ -854,7 +857,14 @@ call MPI_BCAST(Z_kalman_1d,1,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,mpierr)! send
   double precision :: usum,vsum,dsum,dzl
   real :: unew,vnew
   integer :: i,j,k
+#ifdef MPI
+  real, dimension(2) :: uv
+  integer :: ierr
+#endif
 
+  ! the column at the southwest corner of the domain (processor 0):  with a
+  ! base state that varies in the horizontal (external data) every
+  ! processor must start from the same motion
   usum = 0.0d0
   vsum = 0.0d0
   dsum = 0.0d0
@@ -866,6 +876,13 @@ call MPI_BCAST(Z_kalman_1d,1,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,mpierr)! send
   enddo
   unew = (2.0/3.0)*sngl(usum/dsum)
   vnew = (2.0/3.0)*sngl(vsum/dsum)
+#ifdef MPI
+  uv(1) = unew
+  uv(2) = vnew
+  call MPI_BCAST(uv,2,MPI_REAL,0,MPI_COMM_WORLD,ierr)
+  unew = uv(1)
+  vnew = uv(2)
+#endif
 
   u0 = u0_gr - unew
   v0 = v0_gr - vnew

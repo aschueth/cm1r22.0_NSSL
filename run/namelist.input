@@ -478,6 +478,11 @@
  ext_files = ' ',
  ext_zflat = 5000.0,
  ext_mavail = 2,
+ ext_margin = 0.0,
  ext_terrain = 0,
+ ext_dem_file = 'dem.nc',
+ ext_dem_smooth = 2,
+ ext_dem_blend = -1,
+ ext_dem_sfcadj = 1,
  /
 

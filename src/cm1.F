@@ -32,6 +32,7 @@
       use solve3_module, only : solve3
       use pdcomp_module, only : pidcomp
       use mp_driver_module, only : mp_driver
+      use sdm_cm1, only : sdm_terrain
       use diff2_module, only : diff2def
       use turb_module, only : sfc_and_turb
       use statpack_module, only : statpack,setup_stat_vars
@@ -48,9 +49,9 @@
       use init_physics_module, only : init_physics
       use init_surface_module, only : init_surface
       use nest_module, only : nest_write_step,nest_read_init,nest_ic,nest_ic2,nest_need,nest_fill_all,nest_refill,nest_moving,   &
-                             nest_sfc_ic,nest_sfc_move
+                             nest_sfc_ic,nest_sfc_move,dem_sfc_ic
       use ext_module, only : ext_init,ext_write
-      use bc_module, only : bcwsfc
+      use bc_module, only : bcwsfc,bc2d
       use autotrans_module, only : autotrans,restarted_autotrans
       use tornado_module, only : rndm_bndry_prt,tor_bct,recycle_circ
       use tor_recycle_module, only : tor_recy_init,tor_recy_write
@@ -3038,6 +3039,8 @@
         if( terrain_flag .and. .not. restarted ) call bcwsfc(gz,dzdx,dzdy,ua,va,wa)
         ! surface fields from the parent (nest_sfc = 1)
         if( .not. restarted ) call nest_sfc_ic(num_soil_layers,tsk,tmn,tslb,xland,lu_index,mavail,znt,emiss,thc,albd)
+        ! ext_terrain = 2:  skin and soil temperatures to CM1's ground height
+        if( .not. restarted ) call dem_sfc_ic(num_soil_layers,tsk,tmn,tslb,xland,mavail)
       endif
       ! moving domain over terrain (new runs):  dzsdt, so w at the ground at
       ! t = 0 includes the terrain's motion (on a restart:  tmove_step above)
@@ -3833,6 +3836,9 @@
         ! qv only:
         call pdefq(    0.0,asq(1),ruh,rvh,rmh,rho,q3d(ib,jb,kb,1))
       else
+        ! SDM with terrain:  the coordinate (it moves with a moving domain
+        ! over the terrain)
+        if( ptype.eq.70 .and. terrain_flag ) call sdm_terrain(gz,rgz,dzdx,dzdy,sigmaf)
         call   mp_driver(nstep,dt,qbudget,asq,bsq,xh,ruh,xf,ruf,yh,rvh,yf,rvf,  &
                          mh,rmh,c1,c2,zh,mf,rmf,zf,rain,hail,prate,pi0,th0,rho0,prs0,qv0,   &
                          rho,prs,dum1,dum2,dum3,dum4,dum5,dum6,dum7,dum8,  &
@@ -4103,6 +4109,14 @@
       IF( dosolve .and. nest_read.eq.1 .and. nest_moving )THEN
         call nest_need(mtime,mtime,domainlocx,domainlocy)
         call nest_refill(mtime,ua,va,wa,tha,ppi,qa,tkea,u3d,v3d,w3d,th3d,pp3d,q3d,tke3d)
+        ! with terrain:  w at the ground from the refilled winds (the boundary
+        ! faces changed), as getset does on a restart
+        if( terrain_flag )then
+          call bcwsfc(gz,dzdx,dzdy,ua,va,wa)
+          call bc2d(wa(ib,jb,1))
+          call bcwsfc(gz,dzdx,dzdy,u3d,v3d,w3d)
+          call bc2d(w3d(ib,jb,1))
+        endif
         if(timestats.ge.1) time_misc=time_misc+mytime()
       ENDIF
 

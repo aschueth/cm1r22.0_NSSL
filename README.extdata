@@ -32,7 +32,20 @@ Steps:
    cycle, so the hours are consistent.
 
    For WRF, any wrfout files (Lambert conformal grid, MAP_PROJ=1); a file
-   may hold several times.
+   may hold several times.  Reduced files (eg a DART or WoFS ensemble
+   mean) also work:
+     - projection (MAP_PROJ, TRUELAT1/2, STAND_LON, DX, DY) as global
+       attributes or as scalar variables;
+     - fields with or without the Time dimension (eg PHB, MUB, HGT);
+     - no P, PB:  pressure is integrated hydrostatically from PSFC on the
+       PH+PHB heights (the log says so);
+     - no TSK:  the skin temperature is T2;
+     - no LU_INDEX, ZNT, MAVAIL/SMOIS or TSLB:  CM1's own (namelist)
+       values are kept for those surface fields;
+     - one time only:  it is held constant, so the boundaries do not
+       change during the run (the log says so).
+   NSSL 2-moment names (QNDROP for droplet number, QHAIL, QNHAIL,
+   QVGRAUPEL, QVHAIL) are read too (below).
 
 2) Namelist:
 
@@ -48,7 +61,7 @@ Steps:
        ext_zflat = 5000.0,
        ext_mavail = 2,                    ! mavail from the external fluxes
        ext_margin = 0.0,                  ! extra data around a moving domain (m)
-       ext_terrain = 0,                   ! 1:  the external terrain (below)
+       ext_terrain = 0,                   ! 1:  the external terrain;  2:  a DEM (below)
      /
 
    The run starts at the first file's time (year ... second are set from
@@ -98,7 +111,13 @@ What it does:
                        nci (ice number), ncr (rain number), ncc (cloud
                        droplet number)
      WRF:              QVAPOR, QCLOUD, QRAIN, QICE, QSNOW, QGRAUP, QNICE,
-                       QNRAIN, QNCLOUD, QNSNOW, QNGRAUPEL (when present)
+                       QNRAIN, QNCLOUD (or QNDROP), QNSNOW, QNGRAUPEL,
+                       QHAIL, QNHAIL, QVGRAUPEL, QVHAIL (when present)
+  CM1 names are matched by role, so both the Morrison/Thompson names
+  (nci, ncr, ncc, ncs, ncg) and the NSSL names (cci, crw, ccw, csw, chw,
+  qhl, chl, vhw, vhl; ptype = 26, 27, 28) work.  If CM1's scheme has no
+  hail and the data do, hail mass, number and volume are added to
+  graupel's.
   If CM1's scheme predicts snow or graupel number (ncs, ncg; eg Morrison,
   ptype = 5) and the data do not have it (HRRR), it is computed from
   Thompson's assumed size distributions:  snow from the Field et al.
@@ -193,11 +212,106 @@ Terrain (ext_terrain = 1, with terrain_flag = .true. in &param1):
   (w = u.grad(zs) + dzs/dt) and the divergence, and after each step the
   base state of each column is set at its new heights and theta', pi'
   are split about it.  Fields are never interpolated between levels.
-  Requires psolver = 3, cuparam = 0, ipbl <= 2, stretch_x = stretch_y = 0,
-  and a microphysics scheme other than FSBM (ptype = 60) or SDM (70).
+  Requires psolver = 3, cuparam = 0, ipbl <= 2, stretch_x = stretch_y = 0.
+  With FSBM (ptype = 60) the scheme's previous-step theta and qv are
+  moved to the new heights with theta' and pi';  with SDM (ptype = 70)
+  the super-droplets' vertical velocity in the coordinate includes the
+  coordinate's motion, so they keep their heights.
   Surface fields follow the ground with sfc_shift (README.nest).
 
-  Not available with ext_terrain = 1:  nest_write;  the other
+High-resolution terrain (ext_terrain = 2):
+
+  CM1's terrain inside the domain comes from a digital elevation model
+  (DEM) instead of the external model's smoother terrain;  at the edges
+  it is the external terrain, as with ext_terrain = 1.  Everything else
+  is as ext_terrain = 1 (fixed or moving domain).
+
+  1) Get the DEM:  tools/dem_download.py fetches 1 arc-second (~30 m)
+     tiles (AWS Terrain Tiles:  SRTM in the United States;  no login;
+     about 14 MB per 1 x 1 degree tile, kept in a cache directory) and
+     writes one netCDF file (lat, lon, elevation(lat,lon) in m MSL).  The
+     area comes from the namelist, as CM1 sets its read window (the
+     domain;  for a moving domain the distance moved at umove, vmove over
+     timax, and ext_margin, on every side) plus a pad:
+
+       python3 tools/dem_download.py --namelist namelist.input --out dem.nc
+
+     or give it:  --box latmin latmax lonmin lonmax.  Needs numpy and
+     netCDF4.  Download before the run (compute nodes often have no
+     internet);  CM1 stops at start-up if the file does not cover the
+     read window and prints the latitudes and longitudes it needs.
+
+  2) Namelist (&ext_params):
+       ext_terrain    = 2,
+       ext_dem_file   = 'dem.nc',
+       ext_dem_smooth = 2,     ! passes of a 1-2-1 filter in x and y
+       ext_dem_blend  = -1,    ! cells over which the DEM blends in
+                               ! (-1:  nest_nrelax, the relaxation zone)
+       ext_dem_sfcadj = 1,     ! skin and soil temperatures to the DEM
+                               ! (0:  as the external model's)
+
+  What it does (src/extdata.F, dem_read):  processor 0 averages the DEM
+  points over cells of CM1's grid spacing on a ground-fixed grid over
+  the read window (every point counts in the cell that contains it, with
+  the projection of the external data;  voids count as sea level), and
+  smooths it (ext_dem_smooth).  The log gives the grid, the DEM terrain
+  range and the steepest slope (a warning above 35 deg:  terrain-
+  following levels lose accuracy on steep slopes;  smooth more or use a
+  larger dx).  The datum (z = 0) is the lowest of the external and DEM
+  terrain.  CM1's terrain at a point is
+
+     zs = w*DEM + (1-w)*external,
+
+  w = 0 on the ghost points and the outermost row of cells, rising as
+  sin**2 to 1 over ext_dem_blend cells inward (dem_weight).  So the
+  boundary values are on the terrain they came from, and the DEM is
+  used everywhere inside.  On a moving domain the weight goes with the
+  domain, so the ground under a point changes as it crosses the edge
+  zone;  the moving coordinate (terrmove.F) handles that as any other
+  change of the terrain in time.  That change is real forcing:  a
+  feature the DEM resolves but the external terrain does not rises or
+  sinks as it passes through the edge zone, at about (DEM - external)
+  * (domain speed) / (ext_dem_blend * dx).  The air responds to it
+  (an 800 m hill over flat external terrain, blended over 10 km at
+  5 m/s:  about 1.7 m/s winds near the edge).  With a real external
+  model (its terrain a smoothed version of the DEM) the difference,
+  and so the forcing, is much smaller;  a wider ext_dem_blend reduces
+  it further.
+
+  The external data are on the sigma levels of the external terrain
+  (cm1ext.nc, as ext_terrain = 1).  Where CM1's terrain differs, each
+  column is interpolated in height to CM1's levels (src/nest.F,
+  dem_remap), for the initial state and for every boundary, relaxation
+  and nudging record:  theta, qv, u, v, w, the other moisture variables
+  and TKE linearly;  below the external model's lowest level (a valley
+  deeper in the DEM than in the external model) theta continues with
+  the column's own gradient over its lowest 1 km (between 0, well
+  mixed, and 10 K/km, stable), and the other fields are held;  pi is
+  hydrostatic on CM1's levels below the top.  Columns on the external
+  terrain (w = 0) are unchanged.  The base-state sounding below the
+  external model's lowest level continues with the same gradient, so
+  the perturbation theta there stays small (a held sounding left about
+  -1 K in a 400 m valley, and the sloping-coordinate pressure gradient
+  error drove 0.2 m/s winds along its walls).
+
+  Skin and soil temperatures (sfcmodel >= 1, ext_dem_sfcadj = 1;  nest.F,
+  dem_sfc_ic):  the external model's are for its own ground height.  On
+  land, where CM1's ground differs, the skin, soil-layer and deep soil
+  temperatures are shifted by the change of the air temperature at the
+  lowest level that the remap made (CM1's column minus the external
+  one), so the skin - air difference, and so the sensible heat flux, is
+  the external model's at the start (WRF's real.exe uses a fixed
+  6.5 K/km instead, which in a valley with an inversion warms the skin
+  while the air is colder).  The moisture availability is scaled by
+  (qsat(tsk) - qv) before / after, so the latent heat flux is kept too
+  (where both are positive, evaporation).  Soil moisture is otherwise
+  unchanged.  New runs only;  the skin temperature is then prognostic.
+  On a moving domain the cells that enter are on the external terrain
+  (no shift);  as the ground under them rises or sinks through the blend
+  zone, the skin follows the surface model alone (part of the blend-zone
+  forcing, above).
+
+  Not available with ext_terrain = 1 or 2:  nest_write;  the other
   restrictions of CM1 terrain apply (README.terrain).
 
   Tests (tests/test_terrain.py, synthetic wrfout files):  ext_terrain = 0
@@ -220,13 +334,34 @@ Terrain (ext_terrain = 1, with terrain_flag = .true. in &param1):
   drag within 1.2%, w and u near the hill within 2-5%), also with a
   semi-slip lower boundary (bbc = 3:  drag within 4%, ust within 2%;  the
   u difference is the same over flat ground, from the moving frame, not
-  the terrain).
+  the terrain);  HRRR over the Front Range, 3 km, 6 h, with the domain
+  moving at 6 m/s (as close to HRRR as the fixed domain);  a WoFS
+  ensemble-mean supercell (one time, so constant boundaries), 1 km,
+  1 h, tracked with automove = 1 (the UH maximum stays within 5 km of
+  the domain centre).  Restarts and 1 vs 4 processors bit for bit in
+  all of these.  DEM (ext_terrain = 2, synthetic DEM files):  a 1 km
+  hill in both the external terrain and the DEM (CM1's terrain within
+  16 m of ext_terrain = 1, spurious winds 0.005 m/s over 2 h);  an
+  800 m hill and a 400 m valley in the DEM only, over flat external
+  terrain, vs ext_terrain = 1 with that terrain in the external file
+  (terrain within 20 m inside, the boundary rows on the external
+  terrain, initial theta within 0.06 K, spurious winds 0.002 m/s over
+  2 h, as the reference);  the same moving through the domain at
+  5 m/s for 1 h (0.04 m/s;  about 0.03 with the terrain in the external
+  file), restarts and 1 vs 4 processors bit for bit.  Skin and soil
+  temperatures (ext_dem_sfcadj):  that hill and valley, the skin 3 K
+  above the air, 5 m/s wind:  skin temperature within 0.02 K rms of the
+  run with the terrain in the external file (0.8 K not adjusted), the
+  sensible heat flux within 0.2 W/m2 rms (24 W/m2 not adjusted), the
+  ratio of the moisture and heat fluxes within 1.3% of the external
+  model's.
 
 -------------------------------------------------------------------------
 Limitations:
 
   - ext_terrain = 0:  flat ground (the terrain is flattened, above);
-    ext_terrain = 1:  the external terrain, fixed or moving (above).  The limitations of a
+    ext_terrain = 1:  the external terrain, fixed or moving (above);
+    ext_terrain = 2:  a DEM inside the domain (above).  The limitations of a
     one-way nest apply (README.nest).
   - Lambert conformal external grids only (HRRR, most CONUS WRF runs).
   - External TKE (eg MYNN) is not used.

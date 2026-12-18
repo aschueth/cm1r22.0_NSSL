@@ -37,7 +37,7 @@ features have their own READMEs.
 | [Fast spectral bin microphysics (FSBM-2)](#fast-spectral-bin-microphysics-fsbm-2) | `ptype = 60`, `&sbm_params` | `README.namelist` (sbm_params) | `tests/test_fsbm.py` | 6014f14 |
 | [Super-droplet microphysics (SCALE-SDM)](#super-droplet-microphysics-scale-sdm) | `ptype = 70`, `&sdm_params` | `README.namelist` (sdm_params) | `tests/test_sdm.py` | b3ea543 |
 | [Prescribed heat sources (tendency nudging)](#prescribed-heat-sources) | `&heat_params`, `toy.input` | `README.namelist` (heat_params) | `tests/test_heat.py` | b3bde79 |
-| [External terrain, fixed or moving domain](#hrrr--wrf-initial-and-boundary-conditions) | `ext_terrain = 1` (with `imove = 1` to move) | `README.extdata` | `tests/test_terrain.py` | 972590a, c6c2a40, a8de71c |
+| [External terrain, fixed or moving domain](#hrrr--wrf-initial-and-boundary-conditions) | `ext_terrain = 1`, or `2` with a DEM (with `imove = 1` to move) | `README.extdata` | `tests/test_terrain.py` | 972590a, c6c2a40, a8de71c |
 
 **Reproducibility.** Every feature was tested to give bit-for-bit identical
 results across processor counts and across restarts (binary and netCDF
@@ -148,6 +148,10 @@ parent and nest base states may differ. See `README.nest`.
   domain may be fixed or moving (`imove`, `automove`): over a moving domain
   the terrain moves through the grid, and the levels move with the ground
   (`src/terrmove.F`). The default (`ext_terrain = 0`) flattens it.
+- **High-resolution terrain:** `ext_terrain = 2` uses a DEM inside the
+  domain, blended to the external terrain at its edges. For example, SRTM
+  at 30 m from `tools/dem_download.py`, averaged to CM1's grid spacing. The
+  external data are interpolated in height to CM1's levels.
 - **Hydrometeors:** matched by name.
 - **Surface:** land and soil fields are taken from the external model.
   `ext_mavail = 2` (the default) sets the moisture availability so that
@@ -423,8 +427,12 @@ Shima et al. 2009, *QJRMS* 135, 1307), ported to `src/mp_sdm.F`.
   diagnosed from the super-droplets every step, for condensate loading,
   radiation and output. Reflectivity (`output_dbz`) is computed from the
   super-droplets.
-- **Grid.** Flat terrain and a uniform horizontal grid; vertical stretching
-  is allowed. Lateral boundaries are periodic, or open (super-droplets that
+- **Grid.** A uniform horizontal grid; vertical stretching is allowed.
+  With terrain the super-droplets' heights are in CM1's terrain-following
+  coordinate: they move with its vertical velocity (sigma-dot, which
+  includes the coordinate's own motion on a moving domain over terrain,
+  so they keep their heights), fall at the terminal velocity times the
+  metric, and cell volumes include it. Lateral boundaries are periodic, or open (super-droplets that
   leave are removed, none flow in).
 - **Number of super-droplets.** `sdm_inisdnc` per `sdm_sdnmlvol` (default 8
   per 125 m cube), so thin layers of a stretched grid get fewer per cell.

@@ -42,9 +42,16 @@
 !  - Momentum coupling:  CM1's buoyancy includes the loading of qc..qg,
 !    in place of SCALE's sdm_mvexchg = 1 (droplet weight in MOMZ).
 !  - Latent heating with CM1's latent heats and cp (eqtset = 1).
-!  - Flat terrain, uniform horizontal grid (vertical stretching is
-!    allowed).  Lateral boundaries:  periodic, or open (SDs leaving the
-!    domain are removed;  no SDs flow in).
+!  - Uniform horizontal grid (vertical stretching is allowed).  With
+!    terrain the SD heights are in CM1's terrain-following coordinate
+!    (sigma = zt*(z-zs)/(zt-zs);  the ground is sigma = 0):  the SDs
+!    move vertically with sigma-dot = gz*(w - (1-sigma/zt)*(u dzs/dx +
+!    v dzs/dy + dzs/dt)) (dzs/dt:  a moving domain over the terrain,
+!    terrmove.F, so the SDs keep their heights while the coordinate
+!    moves) and fall at gz*vt;  cell volumes are dx*dy*dsigma/gz.
+!    sdm_zlower, sdm_zupper are values of sigma.
+!  - Lateral boundaries:  periodic, or open (SDs leaving the domain are
+!    removed;  no SDs flow in).
 !  - The warm and cold versions use the same coalescence routine (the
 !    cold one;  with sdm_cold = .false. all SDs are liquid).
 !
@@ -87,7 +94,7 @@
   implicit none
 
   private
-  public :: sdm_params_read,sdm_init,sdm_driver,sdm_dbz,sdm_restart_write,sdm_restart_read,  &
+  public :: sdm_params_read,sdm_init,sdm_driver,sdm_terrain,sdm_dbz,sdm_restart_write,sdm_restart_read,  &
             sdm_cold,nsdm_q,sdm_rstnum
 
   integer, parameter :: r8 = selected_real_kind(15)
@@ -196,6 +203,11 @@
   real(r8) :: dxg,dyg,xlen,ylen,ztopg,zup
   real(r8), allocatable, dimension(:) :: zfg       ! zf(1:nk+1)
   real(r8), allocatable, dimension(:) :: dzc       ! layer depths
+  ! terrain (sdm_terrain;  without terrain gz = 1, slopes 0):  at the
+  ! columns 0..ni+1, 0..nj+1
+  logical :: sdter = .false.
+  real(r8), allocatable, dimension(:,:) :: sgz,srgz,sdzdx,sdzdy
+  real(r8), allocatable, dimension(:) :: sigf      ! sigmaf(1:nk+1)
   integer :: nlook
   integer, allocatable, dimension(:) :: klook      ! height -> k (with a search)
   real(r8) :: dzlook
@@ -274,6 +286,34 @@
 !-----------------------------------------------------------------------
 !  grid, tables (first call of sdm_driver);  the SDs of a restart file
 
+  subroutine sdm_terrain(gz,rgz,dzdx,dzdy,sigmaf)
+! The terrain for the SDs (cm1.F, before each call of mp_driver;  the
+! coordinate moves with a moving domain over the terrain)
+  use input, only : itb,ite,jtb,jte,kb,ke,ni,nj,nk
+  implicit none
+  real, intent(in), dimension(itb:ite,jtb:jte) :: gz,rgz,dzdx,dzdy
+  real, intent(in), dimension(kb:ke+1) :: sigmaf
+  integer :: i,j,k
+  if( .not. allocated(sgz) )then
+    allocate( sgz(0:ni+1,0:nj+1),srgz(0:ni+1,0:nj+1),sdzdx(0:ni+1,0:nj+1),sdzdy(0:ni+1,0:nj+1) )
+    allocate( sigf(nk+1) )
+  endif
+  do j=0,nj+1
+  do i=0,ni+1
+    sgz(i,j)   = gz(i,j)
+    srgz(i,j)  = rgz(i,j)
+    sdzdx(i,j) = dzdx(i,j)
+    sdzdy(i,j) = dzdy(i,j)
+  enddo
+  enddo
+  do k=1,nk+1
+    sigf(k) = sigmaf(k)
+  enddo
+  sdter = .true.
+  end subroutine sdm_terrain
+
+!-----------------------------------------------------------------------
+
   subroutine sdm_init(zf)
   use input, only : ib,ie,jb,je,kb,ke,ni,nj,nk,nx,ny,dx,dy,myi1,myj1,myid,  &
                     wbc,ebc,sbc,nbc,terrain_flag,stretch_x,stretch_y,kmt,imp,jmp,kmp,rmp
@@ -281,9 +321,13 @@
   real, intent(in), dimension(ib:ie,jb:je,kb:ke+1) :: zf
   integer :: k,n
 
-  if( terrain_flag )then
-    if(myid.eq.0) print *,'  ptype = 70 (SDM) needs flat terrain '
+  if( terrain_flag .and. .not. sdter )then
+    if(myid.eq.0) print *,'  SDM:  sdm_terrain was not called '
     call stopcm1
+  endif
+  if( .not. allocated(sgz) )then
+    allocate( sgz(0:ni+1,0:nj+1),srgz(0:ni+1,0:nj+1),sdzdx(0:ni+1,0:nj+1),sdzdy(0:ni+1,0:nj+1) )
+    sgz = 1.0_r8 ; srgz = 1.0_r8 ; sdzdx = 0.0_r8 ; sdzdy = 0.0_r8
   endif
   if( stretch_x.ne.0 .or. stretch_y.ne.0 )then
     if(myid.eq.0) print *,'  ptype = 70 (SDM) needs a uniform horizontal grid (stretch_x = stretch_y = 0) '
@@ -302,7 +346,11 @@
   pery = ( sbc.eq.1 .and. nbc.eq.1 )
   allocate( zfg(nk+1) , dzc(nk) )
   do k=1,nk+1
-    zfg(k) = zf(1,1,k)
+    if( sdter )then
+      zfg(k) = sigf(k)
+    else
+      zfg(k) = zf(1,1,k)
+    endif
   enddo
   do k=1,nk
     dzc(k) = zfg(k+1)-zfg(k)
@@ -560,7 +608,7 @@
     do i=1,ni
       ig = i+ioffg
       cg = int(ig-1,i8) + int(nx,i8)*( int(jg-1,i8) + int(ny,i8)*int(k-1,i8) )
-      vol = dxg*dyg*(zt-zb)
+      vol = dxg*dyg*(zt-zb)*srgz(i,j)
       nexp = dens_sd*vol
       nslot = int(nexp)
       if( urand(RN_CELLN,cg,0_i8).lt.(nexp-nslot) ) nslot = nslot+1
@@ -870,6 +918,17 @@
   enddo
   enddo
   enddo
+  if( sdter )then
+    ! terrain:  the vertical velocity in the coordinate (sigma-dot)
+    do j=1,nj
+    do i=1,ni
+      do k=1,nk
+        wb(i,j,k) = sdot(i,j,k)
+        wt(i,j,k) = sdot(i,j,k+1)
+      enddo
+    enddo
+    enddo
+  endif
   call xs(uw) ; call xs(ue) ; call xs(vs) ; call xs(vn) ; call xs(wb) ; call xs(wt)
 
   ! substeps:  process p runs nproc(p) times, evenly spread over nmax
@@ -948,6 +1007,25 @@
   contains
 
     ! T and moist density from theta, qv
+    ! sigma-dot at the w point (i,j,kk);  0 at the ground and the top
+    real function sdot(i,j,kk)
+    use input, only : nk,zt,dzsdt
+    integer, intent(in) :: i,j,kk
+    real(r8) :: r1,r2,uu,vv,gt
+    if( kk.le.1 .or. kk.ge.nk+1 )then
+      sdot = 0.0
+      return
+    endif
+    ! u, v at the column, interpolated to the w level (as rrw, solve2.F)
+    r2 = (zfg(kk)-0.5_r8*(zfg(kk-1)+zfg(kk)))/(0.5_r8*(zfg(kk+1)-zfg(kk-1)))
+    r1 = 1.0_r8-r2
+    uu = 0.5_r8*( r2*(u3d(i,j,kk  )+u3d(i+1,j,kk  )) + r1*(u3d(i,j,kk-1)+u3d(i+1,j,kk-1)) )
+    vv = 0.5_r8*( r2*(v3d(i,j,kk  )+v3d(i,j+1,kk  )) + r1*(v3d(i,j,kk-1)+v3d(i,j+1,kk-1)) )
+    gt = 0.0_r8
+    if( allocated(dzsdt) ) gt = dzsdt(i,j)
+    sdot = sgz(i,j)*( w3d(i,j,kk) - (1.0_r8-zfg(kk)/zt)*( uu*sdzdx(i,j) + vv*sdzdy(i,j) + gt ) )
+    end function sdot
+
     subroutine sdm_state
     integer :: i,j,k
     do k=1,nk
@@ -1142,22 +1220,22 @@
   real, intent(in), dimension(ib:ie,jb:je,kb:ke) :: uw,ue,vs,vn,wb,wt
   real(r8), intent(inout), dimension(ni,nj) :: prec
   integer :: n,c,i,j,k,ig,jg,kk
-  real(r8) :: u1,v1,w1,u2,v2,w2,x1,y1,z1,vt
+  real(r8) :: u1,v1,w1,u2,v2,w2,x1,y1,z1,vt,g1,g2
   real(r8) :: dmass
 
-  !$acc parallel loop gang vector private(ig,jg,kk,u1,v1,w1,u2,v2,w2,x1,y1,z1,vt)
+  !$acc parallel loop gang vector private(ig,jg,kk,u1,v1,w1,u2,v2,w2,x1,y1,z1,vt,g1,g2)
   do n=1,nsd
     if( sd_z(n).lt.0.0_r8 ) cycle
     vt = sd_vz(n)
-    call sd_vel(sd_x(n),sd_y(n),sd_z(n),u1,v1,w1)
+    call sd_vel(sd_x(n),sd_y(n),sd_z(n),u1,v1,w1,g1)
     x1 = sd_x(n)+u1*dtadv
     y1 = sd_y(n)+v1*dtadv
-    z1 = sd_z(n)+(w1-vt)*dtadv
+    z1 = sd_z(n)+(w1-g1*vt)*dtadv
     z1 = max(z1,0.0_r8)                    ! SCALE:  rk >= ground for the second evaluation
-    call sd_vel(x1,y1,z1,u2,v2,w2)
+    call sd_vel(x1,y1,z1,u2,v2,w2,g2)
     sd_x(n) = sd_x(n)+0.5_r8*(u1+u2)*dtadv
     sd_y(n) = sd_y(n)+0.5_r8*(v1+v2)*dtadv
-    sd_z(n) = sd_z(n)+(0.5_r8*(w1+w2)-vt)*dtadv
+    sd_z(n) = sd_z(n)+(0.5_r8*(w1+w2)-0.5_r8*(g1+g2)*vt)*dtadv
   enddo
 
   ! above sdm_zupper:  removed (SCALE);  below the ground:  precipitation
@@ -1189,9 +1267,10 @@
   contains
 
     ! wind at a position (this process's cells and one halo point)
-    subroutine sd_vel(x,y,z,u,v,w)
+    ! (g:  d(sigma)/dz of the column, for the terminal velocity)
+    subroutine sd_vel(x,y,z,u,v,w,g)
     real(r8), intent(in) :: x,y,z
-    real(r8), intent(out) :: u,v,w
+    real(r8), intent(out) :: u,v,w,g
     integer :: ig,jg,k,i,j
     real(r8) :: fx,fy,fz
     call sd_where(x,y,max(z,0.0_r8),ig,jg,k)
@@ -1209,6 +1288,7 @@
     u = (1.0_r8-fx)*uw(i,j,k)+fx*ue(i,j,k)
     v = (1.0_r8-fy)*vs(i,j,k)+fy*vn(i,j,k)
     w = (1.0_r8-fz)*wb(i,j,k)+fz*wt(i,j,k)
+    g = sgz(i,j)
     end subroutine sd_vel
 
   end subroutine sdm_move
@@ -1465,7 +1545,7 @@
       r0 = rold(n)
       dmc = dmc + (sd_r(n)**3-r0**3)*real(sd_n(n),r8)
     enddo
-    dm(i,j,k) = dmc*F_THRD*ONE_PI*rhow_mks/(dxg*dyg*dzc(k))
+    dm(i,j,k) = dmc*F_THRD*ONE_PI*rhow_mks/(dxg*dyg*dzc(k)*srgz(i,j))
   enddo
   deallocate( rold )
 
@@ -1515,7 +1595,7 @@
         sd_nmono(n) = 0
       endif
     enddo
-    dm(i,j,k) = dmc/(dxg*dyg*dzc(k))
+    dm(i,j,k) = dmc/(dxg*dyg*dzc(k)*srgz(i,j))
   enddo
 
   end subroutine sdm_meltfreeze
@@ -1653,7 +1733,7 @@
       sd_mrime(n) = new_sd_mrime
       dmc = dmc + ( F_THRD*ONE_PI*new_sd_ra**2*new_sd_rc*new_sd_rho - sd_mass )*real(sd_n(n),r8)
     enddo
-    dm(i,j,k) = dmc/(dxg*dyg*dzc(k))
+    dm(i,j,k) = dmc/(dxg*dyg*dzc(k)*srgz(i,j))
   enddo
 
   end subroutine sdm_subldep
@@ -1724,7 +1804,7 @@
       perm(l+1) = pn
       pkey(l+1) = pk
     enddo
-    ivvol = 1.0_r8/(dxg*dyg*dzc(k))
+    ivvol = 1.0_r8/(dxg*dyg*dzc(k)*srgz(i,j))
     sd_rd = rhom(i,j,k)
     sd_t  = tt(i,j,k)
     sd_p  = pp(i,j,k)
@@ -2395,7 +2475,7 @@
         endif
       endif
     enddo
-    vol = dxg*dyg*dzc(k)*rho(i,j,k)
+    vol = dxg*dyg*dzc(k)*srgz(i,j)*rho(i,j,k)
     q3d(i,j,k,2) = qc/vol
     q3d(i,j,k,3) = qr/vol
     q3d(i,j,k,4) = qi/vol
@@ -2427,7 +2507,7 @@
         z = z + 0.224_r8*real(sd_n(n),r8)*d**6
       endif
     enddo
-    z = z/(dxg*dyg*dzc(k))                                 ! mm^6/m^3
+    z = z/(dxg*dyg*dzc(k)*srgz(i,j))                                 ! mm^6/m^3
     dbz(i,j,k) = max(-30.0_r8,10.0_r8*log10(max(z,1.0e-10_r8)))
   enddo
   end subroutine sdm_dbz

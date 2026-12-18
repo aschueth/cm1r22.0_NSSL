@@ -56,7 +56,8 @@
   use netcdf
 #endif
   use input
-  use constants, only : cp,p00,rd,rv,cpdrd,rddcv
+  use constants, only : cp,p00,rd,rv,cpdrd,rddcv,g,eps
+  use ext_module, only : ext_dem,ext_zsc,ext_he,ext_tver
   implicit none
 
   private
@@ -64,7 +65,7 @@
             nest_write_step, nest_read_init, nest_ic, nest_ic2, nest_need,  &
             nest_fill_all, nest_ghost_u, nest_ghost_v, nest_ghost_w,  &
             nest_ghost_s, nest_bnd_uv, nest_relax, nest_refill,       &
-            nest_sfc_ic, nest_sfc_move
+            nest_sfc_ic, nest_sfc_move, dem_sfc_ic
 
   integer, parameter, public :: nv_w = 1, nv_tke = 2, nv_th = 3, nv_pi = 4, nv_q = 10
 
@@ -98,6 +99,12 @@
   ! base state of each column, th0n and pi0n, is subtracted)
   logical :: nterr = .false.
   real, allocatable, dimension(:,:,:) :: th0n,pi0n
+  ! ext_terrain = 2:  CM1's sigma levels (dem_remap)
+  real, allocatable, dimension(:) :: nsig,nsigf
+  ! ext_terrain = 2:  air temperature, qv and pressure at the lowest level
+  ! of each column of each slot, before (0:  on the external terrain) and
+  ! after (1:  on CM1's terrain) dem_remap  (dem_sfc_ic)
+  real, allocatable, dimension(:,:,:) :: dsT0,dsT1,dsq0,dsq1,dsp0,dsp1
   real    :: wxbw(1),wxbe(1),wybs(1),wybn(1)
   integer, dimension(nslot) :: srec
   double precision, dimension(nslot) :: stim
@@ -122,6 +129,7 @@
   logical :: posset = .false.
   double precision :: curx = 0.0d0, cury = 0.0d0
   real :: curum = 0.0, curvm = 0.0
+  integer :: curtv = -1
   ! margin (parent grid points) of the stored parent regions
   integer :: pmg = 4
   ! parent records over a region (parent indices of scalar points
@@ -809,9 +817,9 @@
       ! from the parent's, or either one uses automove
       nest_moving = ( automove.ne.0 .or. pauto.ne.0 .or. pmotvar .or.      &
                       abs(pum-umove).gt.1.0e-4 .or. abs(pvm-vmove).gt.1.0e-4 )
-      if( nterr .neqv. (ext_read.eq.1 .and. ext_terrain.eq.1) )then
+      if( nterr .neqv. (ext_read.eq.1 .and. ext_terrain.ge.1) )then
         if(myid.eq.0) print *,'  nest_read:  ',trim(nestrfile),' was written with ext_terrain = 1:  ',nterr,  &
-                              ',  but this run has terrain from the external data:  ',(ext_read.eq.1 .and. ext_terrain.eq.1)
+                              ',  but this run has terrain from the external data:  ',(ext_read.eq.1 .and. ext_terrain.ge.1)
         call stopcm1
       endif
       if( maxz.gt.pzt+1.0e-3*max(1.0,pzt) )then
@@ -890,6 +898,9 @@
         call findw(pnz+1,pzf,dble(sigmaf(k)),kzw(k),wzw(k),ok)
       enddo
       allocate( th0n(ib:ie,jb:je,nk), pi0n(ib:ie,jb:je,nk) )
+      allocate( nsig(nk), nsigf(nk+1) )
+      nsig(1:nk) = sigma(1:nk)
+      nsigf(1:nk+1) = sigmaf(1:nk+1)
       do k=1,nk
       do j=jb,je
       do i=ib,ie
@@ -990,6 +1001,16 @@
       allocate( bu(ib:ie+1,jb:je,nk,nslot), bv(ib:ie,jb:je+1,nk,nslot) )
       allocate( bw(ib:ie,jb:je,nk+1,nslot), bt(ib:ie,jb:je,nk,nslot), bp(ib:ie,jb:je,nk,nslot) )
       allocate( bq(ib:ie,jb:je,nk,max(1,numq),nslot) )
+      if( nterr .and. ext_dem )then
+        allocate( dsT0(ib:ie,jb:je,nslot), dsT1(ib:ie,jb:je,nslot), dsq0(ib:ie,jb:je,nslot),  &
+                  dsq1(ib:ie,jb:je,nslot), dsp0(ib:ie,jb:je,nslot), dsp1(ib:ie,jb:je,nslot) )
+        dsT0 = 0.0
+        dsT1 = 0.0
+        dsq0 = 0.0
+        dsq1 = 0.0
+        dsp0 = p00
+        dsp1 = p00
+      endif
       if( tkehas )then
         allocate( bk(ib:ie,jb:je,nk+1,nslot) )
       else
@@ -1249,7 +1270,7 @@
       rx = dlx - ( pdisp(t0+t,pdlx,pumr) - pdisp(t0,pdlx,pumr) )
       ry = dly - ( pdisp(t0+t,pdly,pvmr) - pdisp(t0,pdly,pvmr) )
       if( posset .and. rx.eq.curx .and. ry.eq.cury .and.        &
-          umove.eq.curum .and. vmove.eq.curvm ) return
+          umove.eq.curum .and. vmove.eq.curvm .and. ext_tver.eq.curtv ) return
 
       ok = .true.
       call set_weights(rx,ry,ok)
@@ -1277,6 +1298,7 @@
       cury = ry
       curum = umove
       curvm = vmove
+      curtv = ext_tver
       posset = .true.
 
       ! loaded records:  still inside the stored regions (all processors)?
@@ -1398,13 +1420,17 @@
       endif
       call interpr(g%t,g%i1,g%i2,g%j1,g%j2,pnz,bt(ib,jb,1,s),ib,ie,jb,je,nk,ixs,wxs,jys,wys,kzs,wzs,dth)
       call interpr(g%p,g%i1,g%i2,g%j1,g%j2,pnz,bp(ib,jb,1,s),ib,ie,jb,je,nk,ixs,wxs,jys,wys,kzs,wzs,dpi)
-      if( nterr ) call sub_base(s)
+      if( nterr .and. .not. ext_dem ) call sub_base(s)
       do n=1,numq
         if( qhas(n) )then
           call interpr(g%q(:,:,:,n),g%i1,g%i2,g%j1,g%j2,pnz,bq(ib,jb,1,n,s),ib,ie,jb,je,nk,ixs,wxs,jys,wys,kzs,wzs,zero)
         endif
       enddo
       end associate
+      if( nterr .and. ext_dem )then
+        call dem_remap(s)
+        call sub_base(s)
+      endif
 
       call interpr(rgw(s)%u,rgw(s)%i1,rgw(s)%i2+1,rgw(s)%j1,rgw(s)%j2,pnz,bnw(jb,1,s),1,1,jb,je,nk,ixbw,wxbw,jys,wys,kzs,wzs,addu)
       call interpr(rge(s)%u,rge(s)%i1,rge(s)%i2+1,rge(s)%j1,rge(s)%j2,pnz,bne(jb,1,s),1,1,jb,je,nk,ixbe,wxbe,jys,wys,kzs,wzs,addu)
@@ -1447,6 +1473,165 @@
       enddo
       enddo
       end subroutine sub_base
+
+!-----------------------------------------------------------------------
+!  ext_terrain = 2:  the external data of slot s (full theta and pi),
+!  interpolated level by level to CM1's points, are on the sigma levels
+!  of the external terrain (ext_he);  CM1's terrain (ext_zsc:  the DEM)
+!  differs inside the domain, so each column is interpolated in height
+!  to CM1's levels.  Below the lowest level of the external column:
+!  theta continued with the column's own gradient over its lowest 1 km
+!  (between 0, well mixed, and 10 K/km), qv, u, v and the other fields
+!  held.  pi:  hydrostatic on CM1's levels below the top level
+!  (as process_terrain, extdata.F).  Columns on the external terrain
+!  (the edges of the domain, dem_weight) are unchanged.
+!-----------------------------------------------------------------------
+
+      subroutine dem_remap(s)
+      integer, intent(in) :: s
+      integer :: i,j,k,n
+      real :: hs,ht
+      real, dimension(nk) :: zsrc,ztgt,col,thv
+      real, dimension(nk+1) :: zsrcf,ztgtf,colf
+      real :: dthdz
+      real, parameter :: dzg = 1000.0, gmax = 0.01
+
+      ! scalars:  theta, qv (and the hydrostatic pi), the other moisture
+      ! variables;  w and tke on the w levels
+      do j=jb,je
+      do i=ib,ie
+        hs = ext_he(i,j)
+        ht = ext_zsc(i,j)
+        call sfcair(i,j,dsT0(i,j,s),dsq0(i,j,s),dsp0(i,j,s))
+        if( ht.eq.hs )then
+          dsT1(i,j,s) = dsT0(i,j,s)
+          dsq1(i,j,s) = dsq0(i,j,s)
+          dsp1(i,j,s) = dsp0(i,j,s)
+          cycle
+        endif
+        call levs(hs,ht,zsrc,ztgt,zsrcf,ztgtf)
+        ! theta:  below the lowest level, the column's gradient over its
+        ! lowest dzg (the gradient of the external model's lower boundary
+        ! layer, mixed or stable)
+        col = bt(i,j,1:nk,s)
+        dthdz = max( 0.0 , min( gmax , (vint(zsrc,col,nk,zsrc(1)+dzg)-col(1))/dzg ) )
+        do k=1,nk
+          if( ztgt(k).lt.zsrc(1) )then
+            bt(i,j,k,s) = col(1) - (zsrc(1)-ztgt(k))*dthdz
+          else
+            bt(i,j,k,s) = vint(zsrc,col,nk,ztgt(k))
+          endif
+        enddo
+        do n=1,numq
+          if( qhas(n) )then
+            col = bq(i,j,1:nk,n,s)
+            do k=1,nk
+              bq(i,j,k,n,s) = max( 0.0 , vint(zsrc,col,nk,ztgt(k)) )
+            enddo
+          endif
+        enddo
+        ! pi:  at the top level from the column, hydrostatic below
+        do k=1,nk
+          thv(k) = bt(i,j,k,s)
+          if( imoist.eq.1 .and. nqv.ge.1 )then
+            if( qhas(nqv) ) thv(k) = bt(i,j,k,s)*(1.0+bq(i,j,k,nqv,s)*rv/rd)/(1.0+bq(i,j,k,nqv,s))
+          endif
+        enddo
+        col = bp(i,j,1:nk,s)
+        bp(i,j,nk,s) = col(nk) + (ztgt(nk)-zsrc(nk))*(col(nk)-col(nk-1))/(zsrc(nk)-zsrc(nk-1))
+        do k=nk-1,1,-1
+          bp(i,j,k,s) = bp(i,j,k+1,s) + g*(ztgt(k+1)-ztgt(k))/(cp*0.5*(thv(k)+thv(k+1)))
+        enddo
+        colf = bw(i,j,1:nk+1,s)
+        do k=2,nk
+          bw(i,j,k,s) = vint(zsrcf,colf,nk+1,ztgtf(k))
+        enddo
+        if( tkehas )then
+          colf = bk(i,j,1:nk+1,s)
+          do k=1,nk+1
+            bk(i,j,k,s) = max( 0.0 , vint(zsrcf,colf,nk+1,ztgtf(k)) )
+          enddo
+        endif
+        call sfcair(i,j,dsT1(i,j,s),dsq1(i,j,s),dsp1(i,j,s))
+      enddo
+      enddo
+
+      ! u, v:  the terrain at their points is the mean of the two columns
+      do j=jb,je
+      do i=ib,ie+1
+        hs = 0.5*(ext_he (max(ib,i-1),j)+ext_he (min(ie,i),j))
+        ht = 0.5*(ext_zsc(max(ib,i-1),j)+ext_zsc(min(ie,i),j))
+        if( ht.eq.hs ) cycle
+        call levs(hs,ht,zsrc,ztgt,zsrcf,ztgtf)
+        col = bu(i,j,1:nk,s)
+        do k=1,nk
+          bu(i,j,k,s) = vint(zsrc,col,nk,ztgt(k))
+        enddo
+      enddo
+      enddo
+      do j=jb,je+1
+      do i=ib,ie
+        hs = 0.5*(ext_he (i,max(jb,j-1))+ext_he (i,min(je,j)))
+        ht = 0.5*(ext_zsc(i,max(jb,j-1))+ext_zsc(i,min(je,j)))
+        if( ht.eq.hs ) cycle
+        call levs(hs,ht,zsrc,ztgt,zsrcf,ztgtf)
+        col = bv(i,j,1:nk,s)
+        do k=1,nk
+          bv(i,j,k,s) = vint(zsrc,col,nk,ztgt(k))
+        enddo
+      enddo
+      enddo
+
+      CONTAINS
+
+        subroutine sfcair(i,j,t1,q1,p1)
+        ! temperature, qv and pressure at the lowest level of the column
+        integer, intent(in) :: i,j
+        real, intent(out) :: t1,q1,p1
+        t1 = bt(i,j,1,s)*bp(i,j,1,s)
+        p1 = p00*bp(i,j,1,s)**cpdrd
+        q1 = 0.0
+        if( imoist.eq.1 .and. nqv.ge.1 )then
+          if( qhas(nqv) ) q1 = bq(i,j,1,nqv,s)
+        endif
+        end subroutine sfcair
+
+        subroutine levs(hs,ht,zs_,zt_,zsf,ztf)
+        ! heights of the sigma levels over the ground hs and ht
+        real, intent(in) :: hs,ht
+        real, intent(out), dimension(nk) :: zs_,zt_
+        real, intent(out), dimension(nk+1) :: zsf,ztf
+        integer :: k
+        do k=1,nk
+          zs_(k) = hs + nsig(k)*(maxz-hs)/maxz
+          zt_(k) = ht + nsig(k)*(maxz-ht)/maxz
+        enddo
+        do k=1,nk+1
+          zsf(k) = hs + nsigf(k)*(maxz-hs)/maxz
+          ztf(k) = ht + nsigf(k)*(maxz-ht)/maxz
+        enddo
+        end subroutine levs
+
+        real function vint(z,a,n,zz)
+        ! linear in z, the end values held outside
+        integer, intent(in) :: n
+        real, intent(in), dimension(n) :: z,a
+        real, intent(in) :: zz
+        integer :: l
+        if( zz.le.z(1) )then
+          vint = a(1)
+        elseif( zz.ge.z(n) )then
+          vint = a(n)
+        else
+          l = 1
+          do while( z(l+1).lt.zz )
+            l = l+1
+          enddo
+          vint = a(l) + (zz-z(l))*(a(l+1)-a(l))/(z(l+1)-z(l))
+        endif
+        end function vint
+
+      end subroutine dem_remap
 
 !-----------------------------------------------------------------------
 !  As interp3, from a stored region a(ia1:ia2,ja1:ja2,n3) (parent indices)
@@ -1639,7 +1824,7 @@
       call interp3(buf,pnx,pny,pnz,bt(ib,jb,1,s),ib,ie,jb,je,nk,ixs,wxs,jys,wys,kzs,wzs,dth)
       call rdbuf(ncid,'pi',r,buf)
       call interp3(buf,pnx,pny,pnz,bp(ib,jb,1,s),ib,ie,jb,je,nk,ixs,wxs,jys,wys,kzs,wzs,dpi)
-      if( nterr ) call sub_base(s)
+      if( nterr .and. .not. ext_dem ) call sub_base(s)
       do n=1,numq
         if( qhas(n) )then
           call rdbuf(ncid,'q_'//trim(qnm(n)),r,buf)
@@ -1647,6 +1832,10 @@
         endif
       enddo
       deallocate( buf )
+      if( nterr .and. ext_dem )then
+        call dem_remap(s)
+        call sub_base(s)
+      endif
 
 #ifdef NETCDF
       if( myid.eq.0 ) call ncchk( nf90_close(ncid) )
@@ -2941,6 +3130,74 @@
       if(myid.eq.0) print *,'  nest_read:  initial surface fields from the parent (nest_sfc = 1) '
 
       end subroutine nest_sfc_ic
+
+!-----------------------------------------------------------------------
+!  ext_terrain = 2, ext_dem_sfcadj = 1 (new runs, after nest_ic):  the
+!  skin and soil temperatures come from the external model at its own
+!  ground height (ext_sfc_land, ext_sfc_soil);  where CM1's ground (the
+!  DEM) is at another height, shift them on land by the change of the air
+!  temperature at the lowest level that dem_remap made,
+!
+!      dT = T(CM1's column) - T(external column),
+!
+!  so the skin - air difference, and so the sensible heat flux, is the
+!  external model's.  The moisture availability is scaled so that
+!  mavail*(qsat(tsk) - qv) is unchanged too (the latent heat flux), where
+!  both differences are positive (evaporation).  Columns on the external
+!  terrain (the edges) are unchanged.  On a moving domain the cells that
+!  enter are on the external terrain (dem_weight = 0), so nest_sfc_move
+!  needs no shift.
+!-----------------------------------------------------------------------
+
+      subroutine dem_sfc_ic(nsl,tsk,tmn,tslb,xland,mavail)
+
+      integer, intent(in) :: nsl
+      real, intent(inout), dimension(ib:ie,jb:je) :: tsk,tmn,xland,mavail
+      real, intent(inout), dimension(ib:ie,jb:je,nsl) :: tslb
+
+      integer :: i,j,l,sa,sb
+      real :: a,dT,t0,q0,p0,t1,q1,p1,dq0,dq1,dmax
+
+      if( nest_read.ne.1 .or. .not. nterr .or. .not. ext_dem .or. ext_dem_sfcadj.ne.1  &
+          .or. sfcmodel.lt.1 ) return
+
+      call tw(0.0d0,sa,sb,a)
+      dmax = 0.0
+      do j=jb,je
+      do i=ib,ie
+        if( xland(i,j).gt.1.5 ) cycle
+        if( ext_zsc(i,j).eq.ext_he(i,j) ) cycle
+        t0 = (1.0-a)*dsT0(i,j,sa)+a*dsT0(i,j,sb)
+        t1 = (1.0-a)*dsT1(i,j,sa)+a*dsT1(i,j,sb)
+        q0 = (1.0-a)*dsq0(i,j,sa)+a*dsq0(i,j,sb)
+        q1 = (1.0-a)*dsq1(i,j,sa)+a*dsq1(i,j,sb)
+        p0 = (1.0-a)*dsp0(i,j,sa)+a*dsp0(i,j,sb)
+        p1 = (1.0-a)*dsp1(i,j,sa)+a*dsp1(i,j,sb)
+        dT = t1 - t0
+        dq0 = qsat(tsk(i,j),p0) - q0
+        dq1 = qsat(tsk(i,j)+dT,p1) - q1
+        tsk(i,j) = tsk(i,j) + dT
+        tmn(i,j) = tmn(i,j) + dT
+        do l=1,nsl
+          tslb(i,j,l) = tslb(i,j,l) + dT
+        enddo
+        if( dq0.gt.1.0e-4 .and. dq1.gt.1.0e-4 )  &
+          mavail(i,j) = max( 0.0 , min( 1.0 , mavail(i,j)*dq0/dq1 ) )
+        if( i.ge.1 .and. i.le.ni .and. j.ge.1 .and. j.le.nj ) dmax = max( dmax , abs(dT) )
+      enddo
+      enddo
+      if( myid.eq.0 ) print *,'  ext_dem_sfcadj:  skin and soil temperatures shifted for the DEM (max |dT| on processor 0:',dmax,' K)'
+
+      contains
+
+        real function qsat(t,p)
+        real, intent(in) :: t,p
+        real :: es
+        es = 611.2*exp(17.67*(t-273.15)/(t-29.65))
+        qsat = eps*es/max(p-es,1.0)
+        end function qsat
+
+      end subroutine dem_sfc_ic
 
 !-----------------------------------------------------------------------
 !  Moving domain (sfc_shift):  at the end of a time step, shift the

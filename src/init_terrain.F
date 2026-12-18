@@ -66,7 +66,7 @@
 !  itern = 1
 !  bell-shaped  (eg, Durran and Klemp, 1983, MWR, pg 2341)
 
-        IF( ext_read.eq.1 .and. ext_terrain.eq.1 )THEN
+        IF( ext_read.eq.1 .and. ext_terrain.ge.1 )THEN
 
           ! terrain of the external model (ext_read = 1, ext_terrain = 1;
           ! extdata.F), relative to its lowest point near the domain

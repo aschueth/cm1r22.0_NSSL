@@ -58,17 +58,19 @@
   implicit none
 
   private
-  public :: ext_init, ext_write, ext_sfc_land, ext_sfc_soil, ext_terrain_init, ext_terrain_at
+  public :: ext_init, ext_write, ext_sfc_land, ext_sfc_soil, ext_terrain_init, ext_terrain_at,  &
+            ext_terrain_store
 
   character(len=*), parameter :: extfile = 'cm1ext.nc'
   character(len=*), parameter, public :: ext_sndfile = 'input_sounding_ext'
 
   ! hydrometeor slots (external data)
-  integer, parameter :: nh = 10
+  ! (hail, its number, and the graupel and hail volumes:  the NSSL
+  ! scheme;  CM1's names for each slot are in hslot)
+  integer, parameter :: nh = 14
   integer, parameter :: h_qc=1, h_qr=2, h_qi=3, h_qs=4, h_qg=5,   &
-                        h_ni=6, h_nr=7, h_nc=8, h_ns=9, h_ng=10
-  character(len=3), dimension(nh), parameter :: hnm =       &
-       (/ 'qc ','qr ','qi ','qs ','qg ','nci','ncr','ncc','ncs','ncg' /)
+                        h_ni=6, h_nr=7, h_nc=8, h_ns=9, h_ng=10,  &
+                        h_qh=11, h_nh=12, h_vg=13, h_vh=14
 
   integer, parameter :: nlmax = 120, nsoilmax = 20
 
@@ -100,6 +102,21 @@
   real, allocatable, dimension(:) :: txw,tyw
   real, allocatable, dimension(:,:) :: thw
   logical :: tread = .false.
+  ! ext_terrain = 2:  the DEM (ext_dem_file) averaged to CM1's grid spacing
+  ! on a ground-fixed grid over the read window (above zdat);  CM1's
+  ! terrain is the DEM inside the domain and the external terrain at its
+  ! edges (dem_weight)
+  integer :: dnx = 0, dny = 0
+  real :: dx0 = 0.0, dy0 = 0.0
+  real, allocatable, dimension(:,:) :: dhw
+  ! ext_terrain = 2:  this processor's terrain at the domain's current
+  ! position (ext_terrain_store):  CM1's (ext_zsc) and the external
+  ! terrain alone (ext_he), for the vertical remap of the external data
+  ! (nest.F, dem_remap)
+  logical, public :: ext_dem = .false.
+  ! counts the changes of ext_zsc, ext_he (nest.F re-interpolates)
+  integer, public :: ext_tver = 0
+  real, public, allocatable, dimension(:,:) :: ext_zsc,ext_he
   real, allocatable, dimension(:) :: zcol_h,zcol_f
 
   ! times
@@ -155,7 +172,7 @@
       call stopcm1
 #else
 
-      if( ext_terrain.eq.1 )then
+      if( ext_terrain.ge.1 )then
         ! the terrain-following levels (height above the ground at zs = 0)
         do k=1,nk
           zhc(k) = sigma(k)
@@ -191,7 +208,7 @@
         second = ss
         print *,'  ext_read:  ',nrec,' times;  first = ',yy,mo,dd,hh,mi,ss
         print *,'             last  = ',(tsec(nrec)-tsec(1))/3600.0d0,' h later'
-        if( ext_terrain.eq.1 )then
+        if( ext_terrain.ge.1 )then
           print *,'             terrain from the external data;  z = 0 at ',zdat,' m MSL'
         else
           print *,'             mean terrain height (flattened to z=0) = ',zbar,' m'
@@ -253,8 +270,12 @@
         zdat = minval(hgt)
         tnx = rnx
         tny = rny
-        print *,'  ext_terrain = 1:  CM1 terrain from the external data;  z = 0 at ',zdat,' m MSL'
-        print *,'                    (external terrain in the read window:  ',zdat,' to ',maxval(hgt),' m)'
+        if( ext_terrain.eq.2 )then
+          call dem_read()
+          zdat = min( zdat , minval(dhw) )
+        endif
+        print *,'  ext_terrain = ',ext_terrain,':  CM1 terrain from the external data;  z = 0 at ',zdat,' m MSL'
+        print *,'                    (external terrain in the read window:  ',minval(hgt),' to ',maxval(hgt),' m)'
       endif
 #ifdef MPI
       call MPI_BCAST(tnx ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
@@ -272,7 +293,20 @@
       call MPI_BCAST(tyw,tny    ,MPI_REAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(thw,tnx*tny,MPI_REAL,0,MPI_COMM_WORLD,ierr)
 #endif
-      call ext_terrain_at(xh,yh,0.0d0,0.0d0,zs)
+      if( ext_terrain.eq.2 )then
+#ifdef MPI
+        call MPI_BCAST(dnx,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+        call MPI_BCAST(dny,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+        call MPI_BCAST(dx0,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
+        call MPI_BCAST(dy0,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
+        if( myid.ne.0 ) allocate( dhw(dnx,dny) )
+        call MPI_BCAST(dhw,dnx*dny,MPI_REAL,0,MPI_COMM_WORLD,ierr)
+#endif
+        dhw = dhw - zdat
+        ext_dem = .true.
+        allocate( ext_zsc(ib:ie,jb:je), ext_he(ib:ie,jb:je) )
+      endif
+      call ext_terrain_store(xh,yh,0.0d0,0.0d0,zs)
 #endif
 
       end subroutine ext_terrain_init
@@ -288,14 +322,17 @@
 !  waves of its own.  Both reproduce the external values at its points.
 !-----------------------------------------------------------------------
 
-      subroutine ext_terrain_at(xh,yh,dlx,dly,zs)
+      subroutine ext_terrain_at(xh,yh,dlx,dly,zs,he)
 
       real, intent(in), dimension(ib:ie) :: xh
       real, intent(in), dimension(jb:je) :: yh
       double precision, intent(in) :: dlx,dly
       real, intent(inout), dimension(ib:ie,jb:je) :: zs
+      ! the external terrain alone (ext_terrain = 2:  without the DEM)
+      real, intent(out), dimension(ib:ie,jb:je), optional :: he
 
       integer :: i,j,ii,jj,p,q,ix,jy
+      real :: w
       real :: fx,fy
       double precision :: s
       double precision, dimension(4) :: ax,ay
@@ -332,7 +369,343 @@
 
       ENDIF
 
+      if( present(he) )then
+        do j=jb,je
+        do i=ib,ie
+          he(i,j) = zs(i,j)
+        enddo
+        enddo
+      endif
+
+      ! ext_terrain = 2:  the DEM inside the domain, blended to the external
+      ! terrain over the edges (dem_weight)
+      IF( ext_terrain.eq.2 )THEN
+        do j=jb,je
+        do i=ib,ie
+          w = dem_weight(xh(i),yh(j))
+          if( w.gt.0.0 )then
+            zs(i,j) = max( 0.0 , w*dem_at(real(xh(i)+dlx),real(yh(j)+dly))+(1.0-w)*zs(i,j) )
+          endif
+        enddo
+        enddo
+      ENDIF
+
       end subroutine ext_terrain_at
+
+!-----------------------------------------------------------------------
+!  ext_terrain_at at the domain's actual position (the start, or after a
+!  step of a moving domain);  with ext_terrain = 2, CM1's terrain and the
+!  external terrain alone are kept for the vertical remap of the external
+!  data (nest.F)
+!-----------------------------------------------------------------------
+
+      subroutine ext_terrain_store(xh,yh,dlx,dly,zs)
+
+      real, intent(in), dimension(ib:ie) :: xh
+      real, intent(in), dimension(jb:je) :: yh
+      double precision, intent(in) :: dlx,dly
+      real, intent(inout), dimension(ib:ie,jb:je) :: zs
+      integer :: i,j
+
+      IF( ext_dem )THEN
+        call ext_terrain_at(xh,yh,dlx,dly,zs,ext_he)
+        ext_tver = ext_tver+1
+        do j=jb,je
+        do i=ib,ie
+          ext_zsc(i,j) = zs(i,j)
+        enddo
+        enddo
+      ELSE
+        call ext_terrain_at(xh,yh,dlx,dly,zs)
+      ENDIF
+
+      end subroutine ext_terrain_store
+
+!-----------------------------------------------------------------------
+!  ext_terrain = 2:  weight of the DEM at the point (x,y) of the domain:
+!  0 at the boundary (the ghost points and the first row of cells, so the
+!  boundary values of the external data are on their own terrain), rising
+!  as sin**2 to 1 over ext_dem_blend cells (default:  the relaxation zone,
+!  nest_nrelax)
+!-----------------------------------------------------------------------
+
+      real function dem_weight(x,y)
+      real, intent(in) :: x,y
+      real, parameter :: hpi = 1.57079632679490
+      real :: d
+      integer :: nb
+      nb = ext_dem_blend
+      if( nb.lt.0 ) nb = nest_nrelax
+      d = min( (x-minx)/dx , (maxx-x)/dx , (y-miny)/dy , (maxy-y)/dy )
+      if( d.le.1.0 )then
+        dem_weight = 0.0
+      elseif( nb.le.0 .or. d.ge.1.0+float(nb) )then
+        dem_weight = 1.0
+      else
+        dem_weight = sin( hpi*(d-1.0)/float(nb) )**2
+      endif
+      end function dem_weight
+
+!-----------------------------------------------------------------------
+!  ext_terrain = 2:  the DEM grid at the point (x,y) (CM1 coordinates of
+!  the initial domain):  bilinear;  for a moving domain cubic (as the
+!  external terrain, ext_terrain_at)
+!-----------------------------------------------------------------------
+
+      real function dem_at(x,y)
+      real, intent(in) :: x,y
+      integer :: i,j,p,q
+      real :: fx,fy
+      double precision :: s
+      double precision, dimension(4) :: ax,ay
+      call dloc(x,dx0,dx,dnx,i,fx)
+      call dloc(y,dy0,dy,dny,j,fy)
+      IF( .not. tmove )THEN
+        dem_at = (1.0-fy)*((1.0-fx)*dhw(i,j  )+fx*dhw(i+1,j  ))   &
+                +     fy *((1.0-fx)*dhw(i,j+1)+fx*dhw(i+1,j+1))
+      ELSE
+        call dcub(i,fx,dnx,ax)
+        call dcub(j,fy,dny,ay)
+        s = 0.0d0
+        do q=1,4
+        do p=1,4
+          if( ax(p).ne.0.0d0 .and. ay(q).ne.0.0d0 )  &
+            s = s + ay(q)*ax(p)*dble(dhw(i+p-2,j+q-2))
+        enddo
+        enddo
+        dem_at = real(s)
+      ENDIF
+      end function dem_at
+
+      subroutine dloc(x,x0,d,n,i,f)
+      ! uniform grid x0 + (i-1)*d, i = 1..n:  x between points i and i+1
+      ! (clamped to the ends), f the weight of point i+1
+      real, intent(in) :: x,x0,d
+      integer, intent(in) :: n
+      integer, intent(out) :: i
+      real, intent(out) :: f
+      double precision :: r
+      r = (dble(x)-dble(x0))/dble(d)
+      i = 1 + int(floor(r))
+      i = max( 1 , min( n-1 , i ) )
+      f = real( max( 0.0d0 , min( 1.0d0 , r-dble(i-1) ) ) )
+      end subroutine dloc
+
+      subroutine dcub(i,f,n,a)
+      ! cubic Lagrange weights a(1..4) of the points i-1..i+2 of a uniform
+      ! grid (as cubw), linear where those do not exist
+      integer, intent(in) :: i,n
+      real, intent(in) :: f
+      double precision, intent(out), dimension(4) :: a
+      double precision :: t
+      a = 0.0d0
+      t = dble(f)
+      if( i.ge.2 .and. i+2.le.n .and. f.gt.0.0 .and. f.lt.1.0 )then
+        a(1) = -t*(t-1.0d0)*(t-2.0d0)/6.0d0
+        a(2) = (t+1.0d0)*(t-1.0d0)*(t-2.0d0)/2.0d0
+        a(3) = -(t+1.0d0)*t*(t-2.0d0)/2.0d0
+        a(4) = (t+1.0d0)*t*(t-1.0d0)/6.0d0
+      else
+        a(2) = 1.0d0-t
+        a(3) = t
+      endif
+      end subroutine dcub
+
+!-----------------------------------------------------------------------
+!  ext_terrain = 2 (processor 0, after the first external time is read):
+!  the DEM (ext_dem_file:  lat, lon, elevation(lat,lon) in m MSL, as
+!  written by tools/dem_download.py) averaged over the cells of a grid
+!  with CM1's spacing that covers the read window (the projection of the
+!  external data;  every DEM point counts in the cell that contains it),
+!  then ext_dem_smooth passes of a 1-2-1 filter in x and y.
+!-----------------------------------------------------------------------
+
+      subroutine dem_read()
+
+      integer :: ncid,vid,did,nlon,nlat,i,j,ii,jj,j1,nr,nfill,nmiss,n,k
+      real(8), allocatable, dimension(:) :: dlat,dlon
+      integer(2), allocatable, dimension(:,:) :: e
+      real(8), allocatable, dimension(:,:) :: sm
+      integer, allocatable, dimension(:,:) :: cnt
+      real(8) :: xc,yc,xl,yl,cx,cy,xa,xb,ya,yb,la,lo,lamin,lamax,lomin,lomax,dla,dlo
+      real(8) :: r2d
+      real, allocatable, dimension(:) :: tmp
+      real :: smax,sl
+      character(len=*), parameter :: hint = '(tools/dem_download.py;  see README.extdata)'
+
+      r2d = 180.0d0/acos(-1.0d0)
+      call ncchk( nf90_open(trim(ext_dem_file),nf90_nowrite,ncid) )
+      call ncchk( nf90_inq_dimid(ncid,'lon',did) )
+      call ncchk( nf90_inquire_dimension(ncid,did,len=nlon) )
+      call ncchk( nf90_inq_dimid(ncid,'lat',did) )
+      call ncchk( nf90_inquire_dimension(ncid,did,len=nlat) )
+      allocate( dlat(nlat), dlon(nlon) )
+      call ncchk( nf90_inq_varid(ncid,'lat',vid) )
+      call ncchk( nf90_get_var(ncid,vid,dlat) )
+      call ncchk( nf90_inq_varid(ncid,'lon',vid) )
+      call ncchk( nf90_get_var(ncid,vid,dlon) )
+      dla = abs(dlat(min(2,nlat))-dlat(1))
+      dlo = abs(dlon(min(2,nlon))-dlon(1))
+
+      ! the grid:  CM1's spacing, aligned with CM1's scalar points, over the
+      ! read window
+      dx0 = minx + 0.5*dx + dx*floor( (wxh(1)  -(minx+0.5*dx))/dx )
+      dy0 = miny + 0.5*dy + dy*floor( (wyh(1)  -(miny+0.5*dy))/dy )
+      dnx = 1 + int( ceiling( (wxh(rnx)-dx0)/dx ) )
+      dny = 1 + int( ceiling( (wyh(rny)-dy0)/dy ) )
+      print *,'  ext_terrain = 2:  DEM ',trim(ext_dem_file),':  ',nlon,' x ',nlat,' points,  lat ',  &
+              real(minval(dlat)),' to ',real(maxval(dlat)),',  lon ',real(minval(dlon)),' to ',real(maxval(dlon))
+      print *,'                    terrain grid ',dnx,' x ',dny,' at dx, dy = ',dx,dy,'  (',  &
+              4.0e-6*float(dnx)*float(dny),' MB on each processor)'
+
+      ! the read window in latitude and longitude (its edges, as the
+      ! projection's lines of constant x or y are not those of lat or lon)
+      call lambert(dble(ctrlat),dble(ctrlon),xc,yc)
+      cx = 0.5d0*dble(minx+maxx)
+      cy = 0.5d0*dble(miny+maxy)
+      xa = dble(dx0) - 0.5d0*dble(dx) - cx + xc
+      xb = dble(dx0) + (dble(dnx)-0.5d0)*dble(dx) - cx + xc
+      ya = dble(dy0) - 0.5d0*dble(dy) - cy + yc
+      yb = dble(dy0) + (dble(dny)-0.5d0)*dble(dy) - cy + yc
+      lamin = 90.0d0
+      lamax = -90.0d0
+      lomin = 360.0d0
+      lomax = -360.0d0
+      do n=0,100
+        do k=1,4
+          select case(k)
+          case(1)
+            xl = xa + (xb-xa)*n/100.0d0
+            yl = ya
+          case(2)
+            xl = xa + (xb-xa)*n/100.0d0
+            yl = yb
+          case(3)
+            xl = xa
+            yl = ya + (yb-ya)*n/100.0d0
+          case(4)
+            xl = xb
+            yl = ya + (yb-ya)*n/100.0d0
+          end select
+          call lambert_inv(xl,yl,la,lo)
+          lamin = min(lamin,la)
+          lamax = max(lamax,la)
+          lomin = min(lomin,lo)
+          lomax = max(lomax,lo)
+        enddo
+      enddo
+      if( lamin.lt.minval(dlat)-0.5d0*dla .or. lamax.gt.maxval(dlat)+0.5d0*dla .or.  &
+          lomin.lt.minval(dlon)-0.5d0*dlo .or. lomax.gt.maxval(dlon)+0.5d0*dlo )then
+        print *
+        print *,'  ext_terrain = 2:  the DEM does not cover the read window '
+        print *,'    needed:  lat ',real(lamin),' to ',real(lamax),',  lon ',real(lomin),' to ',real(lomax)
+        print *,'    DEM:     lat ',real(minval(dlat)),' to ',real(maxval(dlat)),',  lon ',  &
+                real(minval(dlon)),' to ',real(maxval(dlon))
+        print *,'    ',hint
+        print *
+        call stopcm1
+      endif
+      print *,'                    read window:  lat ',real(lamin),' to ',real(lamax),',  lon ',real(lomin),' to ',real(lomax)
+
+      ! cell averages, a block of rows at a time
+      allocate( sm(dnx,dny), cnt(dnx,dny) )
+      sm = 0.0d0
+      cnt = 0
+      nmiss = 0
+      nr = max( 1 , min( nlat , 20000000/max(1,nlon) ) )
+      allocate( e(nlon,nr) )
+      call ncchk( nf90_inq_varid(ncid,'elevation',vid) )
+      j1 = 1
+      do while( j1.le.nlat )
+        n = min( nr , nlat-j1+1 )
+        call ncchk( nf90_get_var(ncid,vid,e(:,1:n),start=(/1,j1/),count=(/nlon,n/)) )
+        do jj=1,n
+          if( dlat(j1+jj-1).lt.lamin-dla .or. dlat(j1+jj-1).gt.lamax+dla ) cycle
+          do ii=1,nlon
+            if( dlon(ii).lt.lomin-dlo .or. dlon(ii).gt.lomax+dlo ) cycle
+            call lambert(dlat(j1+jj-1),dlon(ii),xl,yl)
+            i = 1 + int( floor( (xl-xc+cx - (dble(dx0)-0.5d0*dble(dx)))/dble(dx) ) )
+            j = 1 + int( floor( (yl-yc+cy - (dble(dy0)-0.5d0*dble(dy)))/dble(dy) ) )
+            if( i.ge.1 .and. i.le.dnx .and. j.ge.1 .and. j.le.dny )then
+              cnt(i,j) = cnt(i,j)+1
+              ! voids (eg -32768) count as sea level
+              if( e(ii,jj).gt.-1000 )then
+                sm(i,j) = sm(i,j) + dble(e(ii,jj))
+              else
+                nmiss = nmiss+1
+              endif
+            endif
+          enddo
+        enddo
+        j1 = j1+n
+      enddo
+      call ncchk( nf90_close(ncid) )
+      deallocate( e )
+
+      nfill = count( cnt.eq.0 )
+      if( nfill.gt.0 )then
+        print *
+        print *,'  ext_terrain = 2:  ',nfill,' cells of the terrain grid hold no DEM point:  the DEM ',  &
+                'is coarser than the grid spacing (DEM spacing ',real(dla),' deg lat, ',real(dlo),' deg lon) '
+        print *
+        call stopcm1
+      endif
+      allocate( dhw(dnx,dny) )
+      dhw = real( sm/dble(cnt) )
+      deallocate( sm, cnt )
+      if( nmiss.gt.0 ) print *,'                    ',nmiss,' DEM voids taken as sea level '
+
+      ! smoothing:  1-2-1 in x then in y (the outermost points unchanged)
+      allocate( tmp(max(dnx,dny)) )
+      do n=1,ext_dem_smooth
+        do j=1,dny
+          tmp(1:dnx) = dhw(:,j)
+          do i=2,dnx-1
+            dhw(i,j) = 0.25*(tmp(i-1)+2.0*tmp(i)+tmp(i+1))
+          enddo
+        enddo
+        do i=1,dnx
+          tmp(1:dny) = dhw(i,:)
+          do j=2,dny-1
+            dhw(i,j) = 0.25*(tmp(j-1)+2.0*tmp(j)+tmp(j+1))
+          enddo
+        enddo
+      enddo
+      deallocate( tmp )
+
+      smax = 0.0
+      do j=2,dny-1
+      do i=2,dnx-1
+        sl = sqrt( ((dhw(i+1,j)-dhw(i-1,j))/(2.0*dx))**2 + ((dhw(i,j+1)-dhw(i,j-1))/(2.0*dy))**2 )
+        smax = max(smax,sl)
+      enddo
+      enddo
+      print *,'                    DEM terrain ',minval(dhw),' to ',maxval(dhw),' m,  ',ext_dem_smooth,  &
+              ' smoothing passes,  steepest slope ',real(atan(smax)*r2d),' deg'
+      if( atan(smax)*r2d.gt.35.0d0 )  &
+        print *,'  ext_terrain = 2:  WARNING:  slopes over 35 deg;  terrain-following levels may be ',  &
+                'inaccurate or unstable (increase ext_dem_smooth or dx) '
+
+      end subroutine dem_read
+
+!-----------------------------------------------------------------------
+!  Lambert conformal inverse (lambert)
+!-----------------------------------------------------------------------
+
+      subroutine lambert_inv(x,y,lat,lon)
+      real(8), intent(in) :: x,y
+      real(8), intent(out) :: lat,lon
+      real(8) :: d2r,rho,th
+      d2r = acos(-1.0d0)/180.0d0
+      rho = sign(1.0d0,pn)*sqrt(x*x+y*y)
+      if( pn.gt.0.0d0 )then
+        th = atan2(x,-y)
+      else
+        th = atan2(-x,y)
+      endif
+      lat = (2.0d0*atan( (prad*pf/rho)**(1.0d0/pn) ) - 0.5d0*acos(-1.0d0))/d2r
+      lon = plov + th/(pn*d2r)
+      end subroutine lambert_inv
 
       subroutine locw(p,n,x,i,w)
       ! p(i) <= x <= p(i+1) (clamped to the ends), w the weight of p(i+1)
@@ -399,7 +772,7 @@
           th0c(k) = th0(1,1,k)
           pi0c(k) = pi0(1,1,k)
         enddo
-        if( ext_terrain.eq.1 )then
+        if( ext_terrain.ge.1 )then
           ! the base state varies with the terrain:  full theta and pi in
           ! the file (nest.F subtracts the base state of each column)
           th0c = 0.0
@@ -493,6 +866,15 @@
       if( nrec.lt.1 )then
         print *,'  ext_read:  no files in ext_files '
         call stopcm1
+      endif
+      if( nrec.eq.1 )then
+        ! one time:  held constant (the same data again after the end of
+        ! the run), so the boundary conditions do not change
+        nrec = 2
+        fs(2) = fs(1)
+        its(2) = its(1)
+        ts(2) = ts(1) + max( 3600.0d0 , 3600.0d0*ceiling(dble(timax)/3600.0d0+1.0d0) )
+        print *,'  ext_read:  one time:  held constant (boundary conditions do not change) '
       endif
       do n=2,nrec
         if( ts(n).le.ts(n-1) )then
@@ -903,24 +1285,23 @@
 
       call ncchk( nf90_open(trim(fname),nf90_nowrite,ncid) )
       if( .not. allocated(wxh) )then
-        call ncchk( nf90_get_att(ncid,nf90_global,'MAP_PROJ',mp) )
+        ! (global attributes;  or scalar variables, as in DART output)
+        mp = nint(wscalar(ncid,'MAP_PROJ'))
         if( mp.ne.1 )then
           print *,'  ext_read:  only Lambert conformal WRF grids (MAP_PROJ=1) are supported (got ',mp,')'
           call stopcm1
         endif
-        call ncchk( nf90_get_att(ncid,nf90_global,'TRUELAT1',t1) )
-        call ncchk( nf90_get_att(ncid,nf90_global,'TRUELAT2',t2) )
-        call ncchk( nf90_get_att(ncid,nf90_global,'STAND_LON',sl) )
-        call ncchk( nf90_get_att(ncid,nf90_global,'DX',dxw) )
-        call ncchk( nf90_get_att(ncid,nf90_global,'DY',dyw) )
+        t1  = wscalar(ncid,'TRUELAT1')
+        t2  = wscalar(ncid,'TRUELAT2')
+        sl  = wscalar(ncid,'STAND_LON')
+        dxw = wscalar(ncid,'DX')
+        dyw = wscalar(ncid,'DY')
         call ncchk( nf90_inq_dimid(ncid,'west_east',dimid) )
         call ncchk( nf90_inquire_dimension(ncid,dimid,len=gnx) )
         call ncchk( nf90_inq_dimid(ncid,'south_north',dimid) )
         call ncchk( nf90_inquire_dimension(ncid,dimid,len=gny) )
-        call ncchk( nf90_inq_varid(ncid,'XLAT',vid) )
-        call ncchk( nf90_get_var(ncid,vid,xl1,start=(/1,1,1/),count=(/1,1,1/)) )
-        call ncchk( nf90_inq_varid(ncid,'XLONG',vid) )
-        call ncchk( nf90_get_var(ncid,vid,xo1,start=(/1,1,1/),count=(/1,1,1/)) )
+        call wget1(ncid,'XLAT',xl1)
+        call wget1(ncid,'XLONG',xo1)
         call setproj(dble(t1),dble(t2),dble(sl),6370000.0d0,dble(dxw),dble(dyw),dble(xl1(1)),dble(xo1(1)))
         call set_window()
         call alloc_native()
@@ -944,13 +1325,24 @@
       do l=1,nz
         wn(:,:,l) = 0.5*( a(1:rnx,1:rny,l) + a(1:rnx,1:rny,l+1) )
       enddo
-      call wget(ncid,'P' ,it,rnx,rny,nz,a)
-      call wget(ncid,'PB',it,rnx,rny,nz,b)
-      pn_(:,:,1:nz) = a(1:rnx,1:rny,1:nz)+b(1:rnx,1:rny,1:nz)
       call wget(ncid,'T',it,rnx,rny,nz,a)
       tn(:,:,1:nz) = a(1:rnx,1:rny,1:nz)+300.0
       call wget(ncid,'QVAPOR',it,rnx,rny,nz,a)
       qvn(:,:,1:nz) = max(0.0,a(1:rnx,1:rny,1:nz))
+      call wget(ncid,'HGT',it,rnx,rny,1,a)
+      hgt = a(1:rnx,1:rny,1)
+      if( nf90_inq_varid(ncid,'P',vid).eq.nf90_noerr .and.   &
+          nf90_inq_varid(ncid,'PB',vid).eq.nf90_noerr )then
+        call wget(ncid,'P' ,it,rnx,rny,nz,a)
+        call wget(ncid,'PB',it,rnx,rny,nz,b)
+        pn_(:,:,1:nz) = a(1:rnx,1:rny,1:nz)+b(1:rnx,1:rny,1:nz)
+      else
+        ! no P, PB (DART output):  hydrostatic from PSFC on the heights
+        ! of the mass levels
+        if( first ) print *,'  ext_read:  no P, PB:  pressure hydrostatic from PSFC '
+        call wget(ncid,'PSFC',it,rnx,rny,1,a)
+        call hydro_p(nz,a(1:rnx,1:rny,1))
+      endif
       ! staggered winds -> mass points
       call wget(ncid,'U',it,rnx+1,rny,nz,a)
       un(:,:,1:nz) = 0.5*( a(1:rnx,1:rny,1:nz) + a(2:rnx+1,1:rny,1:nz) )
@@ -965,13 +1357,22 @@
       call wq(ncid,'QNICE',h_ni)
       call wq(ncid,'QNRAIN',h_nr)
       call wq(ncid,'QNCLOUD',h_nc)
+      if( .not. hhas(h_nc) ) call wq(ncid,'QNDROP',h_nc)
       call wq(ncid,'QNSNOW',h_ns)
       call wq(ncid,'QNGRAUPEL',h_ng)
-      call wget(ncid,'HGT',it,rnx,rny,1,a)
-      hgt = a(1:rnx,1:rny,1)
+      call wq(ncid,'QHAIL',h_qh)
+      call wq(ncid,'QNHAIL',h_nh)
+      call wq(ncid,'QVGRAUPEL',h_vg)
+      call wq(ncid,'QVHAIL',h_vh)
 
-      ! skin temperature (every time; the soil temperatures below too)
-      call wget(ncid,'TSK',it,rnx,rny,1,a)
+      ! skin temperature (every time; the soil temperatures below too;
+      ! the 2 m temperature if there is no TSK)
+      if( nf90_inq_varid(ncid,'TSK',vid).eq.nf90_noerr )then
+        call wget(ncid,'TSK',it,rnx,rny,1,a)
+      else
+        if( first ) print *,'  ext_read:  no TSK:  skin temperature = T2 '
+        call wget(ncid,'T2',it,rnx,rny,1,a)
+      endif
       stsk = a(1:rnx,1:rny,1)
       if( first )then
         sfchas = .true.
@@ -1044,6 +1445,34 @@
         endif
         end subroutine wsfc
 
+        subroutine hydro_p(nz,psfc)
+        ! ln p from the ground up:  each layer with the mean virtual
+        ! temperature of its ends (two passes for T at the new level)
+        integer, intent(in) :: nz
+        real, intent(in), dimension(rnx,rny) :: psfc
+        integer :: i,j,l,it2
+        real :: zb,pb,tvb,pt,tvt
+        do j=1,rny
+        do i=1,rnx
+          zb = hgt(i,j)
+          pb = psfc(i,j)
+          tvb = tn(i,j,1)*(pb/p00)**(rd/cp)*(1.0+reps*qvn(i,j,1))/(1.0+qvn(i,j,1))
+          do l=1,nz
+            pt = pb
+            do it2=1,2
+              tvt = tn(i,j,l)*(pt/p00)**(rd/cp)*(1.0+reps*qvn(i,j,l))/(1.0+qvn(i,j,l))
+              pt = pb*exp(-g*(zn(i,j,l)-zb)/(rd*0.5*(tvb+tvt)))
+            enddo
+            tvt = tn(i,j,l)*(pt/p00)**(rd/cp)*(1.0+reps*qvn(i,j,l))/(1.0+qvn(i,j,l))
+            pn_(i,j,l) = pt
+            zb = zn(i,j,l)
+            pb = pt
+            tvb = tvt
+          enddo
+        enddo
+        enddo
+        end subroutine hydro_p
+
         subroutine wq(ncid,name,h)
         integer, intent(in) :: ncid,h
         character(len=*), intent(in) :: name
@@ -1059,17 +1488,56 @@
       end subroutine wrf_read
 
 #ifdef NETCDF
+      real function wscalar(ncid,name)
+      ! a WRF global attribute, or a scalar variable of that name
+      integer, intent(in) :: ncid
+      character(len=*), intent(in) :: name
+      integer :: vid
+      real :: v
+      if( nf90_get_att(ncid,nf90_global,name,wscalar).eq.nf90_noerr ) return
+      call ncchk( nf90_inq_varid(ncid,name,vid) )
+      call ncchk( nf90_get_var(ncid,vid,v) )
+      wscalar = v
+      end function wscalar
+
+      subroutine wget1(ncid,name,a)
+      ! the first element (with or without the Time dimension)
+      integer, intent(in) :: ncid
+      character(len=*), intent(in) :: name
+      real, intent(out), dimension(1) :: a
+      integer :: vid,nd
+      integer, dimension(4) :: one = 1
+      call ncchk( nf90_inq_varid(ncid,name,vid) )
+      call ncchk( nf90_inquire_variable(ncid,vid,ndims=nd) )
+      call ncchk( nf90_get_var(ncid,vid,a,start=one(1:nd),count=one(1:nd)) )
+      end subroutine wget1
+
       subroutine wget(ncid,name,it,n1,n2,n3,a)
+      ! a 2-D (n3 = 1) or 3-D field, with or without the Time dimension
+      ! (DART output:  the base-state fields have none)
       integer, intent(in) :: ncid,it,n1,n2,n3
       character(len=*), intent(in) :: name
       real, intent(inout), dimension(:,:,:) :: a
       integer :: vid,nd
+      integer, dimension(4) :: dids
+      character(len=32) :: dname
+      logical :: hast
       call ncchk( nf90_inq_varid(ncid,name,vid) )
-      call ncchk( nf90_inquire_variable(ncid,vid,ndims=nd) )
-      if( nd.eq.4 )then
-        call ncchk( nf90_get_var(ncid,vid,a(1:n1,1:n2,1:n3),start=(/ri1,rj1,1,it/),count=(/n1,n2,n3,1/)) )
+      call ncchk( nf90_inquire_variable(ncid,vid,ndims=nd,dimids=dids) )
+      call ncchk( nf90_inquire_dimension(ncid,dids(nd),name=dname) )
+      hast = ( trim(dname).eq.'Time' )
+      if( n3.gt.1 )then
+        if( hast )then
+          call ncchk( nf90_get_var(ncid,vid,a(1:n1,1:n2,1:n3),start=(/ri1,rj1,1,it/),count=(/n1,n2,n3,1/)) )
+        else
+          call ncchk( nf90_get_var(ncid,vid,a(1:n1,1:n2,1:n3),start=(/ri1,rj1,1/),count=(/n1,n2,n3/)) )
+        endif
       else
-        call ncchk( nf90_get_var(ncid,vid,a(1:n1,1:n2,1),start=(/ri1,rj1,it/),count=(/n1,n2,1/)) )
+        if( hast )then
+          call ncchk( nf90_get_var(ncid,vid,a(1:n1,1:n2,1),start=(/ri1,rj1,it/),count=(/n1,n2,1/)) )
+        else
+          call ncchk( nf90_get_var(ncid,vid,a(1:n1,1:n2,1),start=(/ri1,rj1/),count=(/n1,n2/)) )
+        endif
       endif
       end subroutine wget
 #endif
@@ -1219,7 +1687,7 @@
         print *,'  ext_read:  ext_zflat must be > 0 '
         call stopcm1
       endif
-      if( ext_terrain.eq.1 )then
+      if( ext_terrain.ge.1 )then
         call process_terrain(zhc,zfc)
         call diag_numbers()
         return
@@ -1474,7 +1942,7 @@
       integer :: i,j,k,n
       real(8), dimension(nk) :: sth,sqv,su,sv,spi
       real :: thv1,pis
-      if( ext_terrain.eq.1 )then
+      if( ext_terrain.ge.1 )then
         call write_sounding_terrain(zhc)
         return
       endif
@@ -1538,7 +2006,7 @@
       real :: th,qv,u,v,pp,zt
       real, dimension(nk) :: mth,mqv,mu,mv,mpi,thv
       real, dimension(nlmax) :: zcol,lnp
-      real :: thv1,pis
+      real :: thv1,pis,z1,th1,dthdz
       kf = nk
       do k=nk,1,-1
         if( zhc(k).ge.ext_zflat ) kf = k
@@ -1567,9 +2035,21 @@
         do k=nk,1,-1
           if( zdat+zhc(k).ge.hgt(i,j) ) kg = k
         enddo
+        ! ext_terrain = 2 (a DEM deeper than the external terrain):  below
+        ! the column's lowest CM1 level, theta continues with the column's
+        ! gradient over its lowest 1 km, as the external data in CM1's
+        ! columns (nest.F, dem_remap), so the base state is that of the
+        ! remapped fields
+        if( ext_terrain.eq.2 )then
+          z1 = hgt(i,j) + zhc(1)*(maxz-(hgt(i,j)-zdat))/maxz
+          th1 = colext(zcol,tn(i,j,:),z1)
+          dthdz = max( 0.0 , min( 0.01 , (colext(zcol,tn(i,j,:),z1+1000.0)-th1)/1000.0 ) )
+        endif
         do k=1,nk
           zt = zdat+zhc(max(k,kg))
+          if( ext_terrain.eq.2 .and. zdat+zhc(k).lt.z1 ) zt = z1
           th = colext(zcol,tn(i,j,:),zt)
+          if( ext_terrain.eq.2 .and. zdat+zhc(k).lt.z1 ) th = th1 - (z1-(zdat+zhc(k)))*dthdz
           qv = max(0.0,colext(zcol,qvn(i,j,:),zt))
           u = colint(zcol,un(i,j,:),zt)
           v = colint(zcol,vn(i,j,:),zt)
@@ -1697,7 +2177,7 @@
       call ncchk( nf90_put_att(ncid,nf90_global,'ext_zflat',ext_zflat) )
       ! ext_terrain = 1:  zh, zf are sigma levels, and th, pi are full
       ! fields (th0 = pi0 = 0 here);  z = 0 at zdatum (m MSL)
-      call ncchk( nf90_put_att(ncid,nf90_global,'ext_terrain',ext_terrain) )
+      call ncchk( nf90_put_att(ncid,nf90_global,'ext_terrain',min(1,ext_terrain)) )
       call ncchk( nf90_put_att(ncid,nf90_global,'zdatum',zdat) )
       call ncchk( nf90_put_att(ncid,nf90_global,'i1_external',ri1+1) )
       call ncchk( nf90_put_att(ncid,nf90_global,'j1_external',rj1+1) )
@@ -1726,7 +2206,7 @@
       real, intent(in), dimension(nk) :: th0c,pi0c
       character(len=3), intent(in), dimension(maxq) :: qname
       integer, intent(in) :: nsl
-      integer :: ncid,vid,i,j,k,n,h,l,c
+      integer :: ncid,vid,i,j,k,n,h,hh,l,c
       real, allocatable, dimension(:,:,:) :: a
       real, dimension(nsl) :: zsl
       real :: zbot
@@ -1773,11 +2253,25 @@
           if( trim(qname(n)).eq.'qv' )then
             call put4(ncid,'q_qv',qvc(2:rnx-1,2:rny-1,:),r)
           else
-            do h=1,nh
-              if( trim(qname(n)).eq.trim(hnm(h)) .and. hhas(h) )then
+            h = hslot(qname(n))
+            if( h.gt.0 )then
+            if( hhas(h) )then
+              hh = 0
+              if( h.eq.h_qg ) hh = h_qh
+              if( h.eq.h_ng ) hh = h_nh
+              if( h.eq.h_vg ) hh = h_vh
+              if( hh.gt.0 )then
+                if( .not.( hhas(hh) .and. .not. hailq(qname) ) ) hh = 0
+              endif
+              if( hh.gt.0 )then
+                ! hail in the external data, none in CM1's scheme:  hail
+                ! mass, number and volume go to graupel
+                call put4(ncid,'q_'//trim(qname(n)),qhc(2:rnx-1,2:rny-1,:,h)+qhc(2:rnx-1,2:rny-1,:,hh),r)
+              else
                 call put4(ncid,'q_'//trim(qname(n)),qhc(2:rnx-1,2:rny-1,:,h),r)
               endif
-            enddo
+            endif
+            endif
           endif
         enddo
       endif
@@ -1914,10 +2408,59 @@
       character(len=3), intent(in) :: name
       integer :: h
       qavail = ( trim(name).eq.'qv' )
-      do h=1,nh
-        if( trim(name).eq.trim(hnm(h)) .and. hhas(h) ) qavail = .true.
-      enddo
+      h = hslot(name)
+      if( h.gt.0 )then
+        if( hhas(h) ) qavail = .true.
+      endif
       end function qavail
+
+      integer function hslot(name)
+      ! the external-data slot of a CM1 moisture variable (0:  none);
+      ! numbers:  Morrison/Thompson/P3 names (nc*) and NSSL names (c**)
+      character(len=3), intent(in) :: name
+      select case( trim(name) )
+        case( 'qc' )
+          hslot = h_qc
+        case( 'qr' )
+          hslot = h_qr
+        case( 'qi' )
+          hslot = h_qi
+        case( 'qs' )
+          hslot = h_qs
+        case( 'qg' )
+          hslot = h_qg
+        case( 'nci','cci' )
+          hslot = h_ni
+        case( 'ncr','crw' )
+          hslot = h_nr
+        case( 'ncc','ccw' )
+          hslot = h_nc
+        case( 'ncs','csw' )
+          hslot = h_ns
+        case( 'ncg','chw' )
+          hslot = h_ng
+        case( 'qhl' )
+          hslot = h_qh
+        case( 'chl' )
+          hslot = h_nh
+        case( 'vhw' )
+          hslot = h_vg
+        case( 'vhl' )
+          hslot = h_vh
+        case default
+          hslot = 0
+      end select
+      end function hslot
+
+      logical function hailq(qname)
+      ! does CM1's scheme have hail?
+      character(len=3), intent(in), dimension(maxq) :: qname
+      integer :: n
+      hailq = .false.
+      do n=1,numq
+        if( trim(qname(n)).eq.'qhl' ) hailq = .true.
+      enddo
+      end function hailq
 
 !-----------------------------------------------------------------------
 !  Surface:  share the window surface fields with every processor

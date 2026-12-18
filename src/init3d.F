@@ -2580,7 +2580,10 @@
 
       call bcu(u0)
       call bcv(v0)
-      call bcs(th0)
+      ! (a moving domain over terrain:  the base state of the ghost columns
+      !  is their own, from the terrain there, as after every step;
+      !  terrmove.F)
+      if( .not. tmove ) call bcs(th0)
 
 #ifdef MPI
 !------------------------------------------------------------------

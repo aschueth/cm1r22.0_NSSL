@@ -39,10 +39,61 @@ cases:
     mslip     as mhill (fixed vs 5 m/s, 2 h) with a semi-slip lower
               boundary (bbc = 3, sfcmodel = 1, z0 = 0.1 m):  drag, w, u, and
               the friction velocity ust near the hill
+    mreal     HRRR over the Front Range (as real) with the domain moving
+              east at 6 m/s for 6 h, surface fluxes and friction:  drift
+              from HRRR vs the fixed domain;  1 h restart and 1 vs np
+              processors bit for bit
     mhill     Galilean invariance:  U = 10 m/s over a 400 m bell hill, a
               fixed domain vs domains moving at 5 m/s (3 h) and 10 m/s
               (1.5 h;  no flow relative to the grid):  the surface drag,
               and w near the hill in ground-relative coordinates
+    wofs      a real WRF file (WoFS/DART ensemble mean, 1 km, NSSL 2-moment
+              with hail;  ../output_mean.nc.202205240000, one time:  the
+              boundary conditions held constant):  the West Texas
+              supercell of 2022-05-24 00Z on CM1's NSSL scheme (ptype =
+              27), the domain following it (automove = 1) over the
+              terrain, 1 h:  the storm survives and stays near the domain
+              centre;  restart (netCDF, from 30 min) and 1 vs np
+              processors bit for bit
+    mfsbm     FSBM (ptype = 60):  a resting, stable atmosphere (N = 0.015,
+              moist-stable in the cloud, RH 60%) with a cloud patch (RH
+              101% at 1.8-3.5 km MSL, 12 km radius, theta_v unchanged)
+              over a 1 km bell hill, fixed vs the domain moving at 5 m/s,
+              1 h:  spurious winds;  the difference of the cloud water
+              (ground-relative) of the moving run from the fixed, vs the
+              same over flat ground (the moving frame alone loses cloud:
+              the patch is advected through the grid);  restart (netCDF,
+              from 30 min) and 1 vs np processors bit for bit.  With
+              FSBM_NOSHIFT_EXE (a build without the shift of FSBM's
+              previous theta, qv in tmove_step) the same moving run with
+              it, for comparison
+    msdm      SDM (ptype = 70, warm;  4 super-droplets per 1 km x 1 km x
+              400 m cell below 4.5 km):  as mfsbm (the cloud patch over the
+              hill and over flat ground, fixed vs moving at 5 m/s, 1 h;
+              the initial super-droplets differ between the fixed and
+              moving domains, so the moving-frame difference includes
+              sampling);  flat ground (300 m) through the terrain code vs
+              without terrain, SDM vs the same with Morrison (ptype = 5);  restart (from 30 min) and 1 vs np
+              processors bit for bit
+    dem       ext_terrain = 2 (a DEM, tools/dem_download.py format, at
+              1/240 deg) of the 1 km bell hill of "rest", the same as the
+              external terrain:  CM1's terrain vs ext_terrain = 1 (cell
+              averages vs points:  within 2% of the hill, centred within
+              50 m:  the DEM's projection), and spurious winds at rest, 2 h
+    demv      flat external terrain (500 m), the DEM an 800 m hill and a
+              400 m valley (100 m below the external ground):  the
+              external data are remapped in height to CM1's levels
+              (nest.F dem_remap);  vs ext_terrain = 1 with that terrain in
+              the external data:  the terrain, the boundary rows on the
+              external terrain, spurious winds at rest, 2 h
+    mdem      a compact hill and valley (cos**2) in the DEM on a domain
+              moving at 5 m/s, 1 h (clear of the blend zone):  spurious
+              winds;  restart (netCDF, from 30 min) and 1 vs np processors
+              bit for bit
+    dsfc      ext_dem_sfcadj:  demv's terrain, the skin 3 K above the air,
+              5 m/s wind:  skin temperature and sensible heat flux as with
+              the terrain in the external file, qfx/hfx as the external
+              model's (flat);  vs ext_dem_sfcadj = 0;  1 vs np bit for bit
     mrst      the supercell over the ridge on a domain moving at 5 m/s, 1 h:
               restarts (binary and netCDF, from 30 min) and np processors
               (2nd argument) reproduce the full run bit for bit
@@ -53,8 +104,8 @@ import netCDF4
 from rt import run, compare, ROOT, RUNS
 import synth_wrfout as sw
 
-EXE = os.path.join(ROOT, "build_serial", "run", "cm1.exe")
-EXE_MPI = os.path.join(ROOT, "build_mpi", "run", "cm1.exe")
+EXE = os.environ.get("TER_EXE", os.path.join(ROOT, "build_serial", "run", "cm1.exe"))
+EXE_MPI = os.environ.get("TER_EXE_MPI", os.path.join(ROOT, "build_mpi", "run", "cm1.exe"))
 DATA = os.path.join(os.path.dirname(ROOT), "hrrr_data")
 SYN = os.path.join(RUNS, "terrain_data")
 CTRLAT, CTRLON = 40.0, -105.0
@@ -87,21 +138,66 @@ def bell(h0, a, base=300.0):
     return h
 
 
-def make_ext(name, hgt_fn, env, hours=(0, 6), bubble=None, nx=100, dx=1000.0, ny=None):
+def make_ext(name, hgt_fn, env, hours=(0, 6), bubble=None, nx=100, dx=1000.0, ny=None, moist=None,
+             tsk_off=0.0):
     os.makedirs(SYN, exist_ok=True)
     g = sw.Grid(nx, ny or nx, dx, CTRLAT, CTRLON)
     X, Y = g.mesh()
     path = os.path.join(SYN, name + ".nc")
     times = ["2026-06-01_%02d:00:00" % h for h in hours]
-    sw.write(path, g, hgt_fn(X, Y), env, times, bubble=bubble)
+    sw.write(path, g, hgt_fn(X, Y), env, times, bubble=bubble, moist=moist, tsk_off=tsk_off)
     return path
 
 
-def ext_run(name, path, settings, np_=1, terrain=1):
+def ext_run(name, path, settings, np_=1, terrain=1, namelist=None, exe_=None, dem=None):
     s = dict(IDEAL, **settings)
     s.update(ext_read=1, ext_type="'wrf'", ext_files="'%s'" % os.path.basename(path),
-             ext_terrain=terrain, terrain_flag=(terrain == 1))
-    return run(name, exe(np_), s, np=np_, files=[path])
+             ext_terrain=terrain, terrain_flag=(terrain >= 1))
+    files = [path]
+    if dem:
+        s.update(ext_dem_file="'%s'" % os.path.basename(dem))
+        files.append(dem)
+    return run(name, exe_ or exe(np_), s, np=np_, files=files, namelist=namelist)
+
+
+def make_dem(name, hgt_fn, nx=100, ny=None, dx=1000.0, res=1.0 / 240.0):
+    """a DEM file as tools/dem_download.py writes it (lat, lon,
+    elevation(lat, lon) int16), of hgt_fn (x, y relative to the domain
+    centre, on the projection of make_ext's grid), at res degrees, over
+    the external grid of make_ext (nx, ny, dx) plus 5 km"""
+    os.makedirs(SYN, exist_ok=True)
+    g = sw.Grid(nx, ny or nx, dx, CTRLAT, CTRLON)
+    xc, yc = g.fwd(CTRLAT, CTRLON)
+    hx = 0.5 * nx * dx + 5e3
+    hy = 0.5 * (ny or nx) * dx + 5e3
+    c = [g.inv(xc + sx * hx, yc + sy * hy) for sx in (-1, 0, 1) for sy in (-1, 0, 1)]
+    la = [p[0] for p in c]
+    lo = [p[1] for p in c]
+    lat = np.arange(np.floor(min(la) / res), np.ceil(max(la) / res) + 1) * res
+    lon = np.arange(np.floor(min(lo) / res), np.ceil(max(lo) / res) + 1) * res
+    LON, LAT = np.meshgrid(lon, lat)
+    x, y = g.fwd(LAT, LON)
+    e = np.rint(hgt_fn(x - xc, y - yc)).astype("i2")
+    path = os.path.join(SYN, name + "_dem.nc")
+    d = netCDF4.Dataset(path, "w")
+    d.createDimension("lat", lat.size)
+    d.createDimension("lon", lon.size)
+    d.createVariable("lat", "f8", ("lat",))[:] = lat
+    d.createVariable("lon", "f8", ("lon",))[:] = lon
+    d.createVariable("elevation", "i2", ("lat", "lon"))[:] = e
+    d.close()
+    return path
+
+
+def nml_group(tag, group, extra):
+    """run/namelist.input with a namelist group added (eg &sdm_params)"""
+    from rt import RUN
+    os.makedirs(RUNS, exist_ok=True)
+    p = os.path.join(RUNS, "namelist.%s" % tag)
+    text = open(os.path.join(RUN, "namelist.input")).read()
+    text += "\n &%s\n" % group + "".join(" %s = %s,\n" % kv for kv in extra.items()) + " /\n"
+    open(p, "w").write(text)
+    return p
 
 
 def stock_run(name, zs, sounding, settings, np_=1):
@@ -176,10 +272,12 @@ def rain(name):
     return (r.max(), m.sum() * dx * dx, (X[m].mean() if m.any() else np.nan), (Y[m].mean() if m.any() else np.nan))
 
 
-def drift(name, margin=12):
+def drift(name, margin=12, umove=0.0, vmove=0.0):
     """rms difference of u, v, theta from the external fields (cm1ext.nc, on
     the CM1 grid) at each output time:  hour, (u, v, th) at the 3 lowest
-    levels, (u, v, th) at all levels;  margin points off each side"""
+    levels, (u, v, th) at all levels;  margin points off each side.  A domain
+    moving at (umove, vmove):  compared at its ground position, with u, v
+    relative to the ground"""
     e = netCDF4.Dataset(os.path.join(RUNS, name, "cm1ext.nc"))
     te = np.asarray(e["time"][:])
     th0 = np.asarray(e["th0"][:], "f8")
@@ -194,8 +292,9 @@ def drift(name, margin=12):
         row = [t / 3600.0]
         out = {}
         for v, xa, ya in (("u", "xf", "yh"), ("v", "xh", "yf"), ("th", "xh", "yh")):
-            a = np.asarray(nc[v][0], "f8")
-            xm, ym = np.asarray(nc[xa][:], "f8") * sc, np.asarray(nc[ya][:], "f8") * sc
+            a = np.asarray(nc[v][0], "f8") + {"u": umove, "v": vmove}.get(v, 0.0)
+            xm = np.asarray(nc[xa][:], "f8") * sc + umove * t
+            ym = np.asarray(nc[ya][:], "f8") * sc + vmove * t
             xe, ye = np.asarray(e[xa][:], "f8"), np.asarray(e[ya][:], "f8")
             ii = np.array([np.argmin(np.abs(xe - x)) for x in xm])
             jj = np.array([np.argmin(np.abs(ye - y)) for y in ym])
@@ -255,6 +354,47 @@ def bell_at(h0, a, x0, base=300.0):
     def h(X, Y):
         return base + h0 / (1.0 + ((X - x0) ** 2 + Y ** 2) / a ** 2) ** 1.5
     return h
+
+
+def cloud_env(theta0=288.0, nbv=0.01, z1=1800.0, z2=3500.0, rh_in=1.01, rh_out=0.6):
+    """constant N at rest, RH rh_in between z1 and z2 (m MSL), rh_out
+    elsewhere (qv from the hydrostatic pressure, as wk_env)"""
+    zf = np.arange(0.0, 30001.0, 5.0)
+    th = theta0 * np.exp(nbv ** 2 * zf / sw.G)
+    rh = np.where((zf >= z1) & (zf <= z2), rh_in, rh_out)
+    qv = np.zeros_like(zf)
+    for _ in range(20):
+        pr = sw.hydro(zf, th, qv, sw.P00)
+        t = th * (pr / sw.P00) ** (sw.RD / sw.CP)
+        es = 611.2 * np.exp(17.67 * (t - 273.15) / (t - 29.65))
+        qv = rh * (sw.RD / sw.RV) * es / (pr - es)
+    zero = np.zeros_like(zf)
+
+    def env(z):
+        z = np.asarray(z, dtype=float)
+        return tuple(np.interp(z, zf, f) for f in (th, qv, zero, zero))
+    return env
+
+
+def cloud_patch(x0, y0, r, z1=1800.0, z2=3500.0, rh_in=1.01, rh_out=0.6, dz=200.0):
+    """moist(X, Y, Z, th, qv, p) for synth_wrfout.write:  RH rh_in within r of
+    (x0, y0) between z1 and z2 (m MSL), tapering (cos^2, over the outer half
+    of r and over dz) to rh_out;  theta adjusted to keep theta_v unchanged,
+    so the patch has no buoyancy"""
+    def moist(X, Y, Z, th, qv, p):
+        rr = np.hypot(X - x0, Y - y0) / r
+        fr = np.where(rr <= 0.5, 1.0, np.where(rr < 1.0, np.cos(np.pi * (rr - 0.5)) ** 2, 0.0))
+        fz = np.clip(np.minimum(Z - (z1 - dz), (z2 + dz) - Z) / dz, 0.0, 1.0)
+        rh = rh_out + (rh_in - rh_out) * fr * np.sin(0.5 * np.pi * fz) ** 2
+        thv = th * (1 + sw.REPS * qv) / (1 + qv)
+        th1, qv1 = th, qv
+        for _ in range(5):
+            t = th1 * (p / sw.P00) ** (sw.RD / sw.CP)
+            es = 611.2 * np.exp(17.67 * (t - 273.15) / (t - 29.65))
+            qv1 = rh * (sw.RD / sw.RV) * es / (p - es)
+            th1 = thv * (1 + qv1) / (1 + sw.REPS * qv1)
+        return th1, qv1
+    return moist
 
 
 def shifted(name_m, name_f, umove, var="w", win=(5.0, 45.0, -20.0, 20.0), zmax=12000.0, u0=0.0):
@@ -438,6 +578,40 @@ def main(case, np_, base_exe):
         ok &= len(res[1]) == 7
         ok &= all(np.isfinite(r[1:]).all() for r in res[1])
         ok &= res[1][-1][2] <= 1.2 * res[0][-1][2]
+    elif case == "mreal":
+        # HRRR over the Front Range (as real), the domain moving east at
+        # 6 m/s (the 0-6 km mean wind) over the Rockies for 6 h, with surface
+        # fluxes and friction (sfcmodel = 3; the surface fields follow the
+        # ground, sfc_shift):  drift from HRRR vs the fixed domain;  then 1 h:
+        # restart (netCDF, from 30 min) and 1 vs np processors bit for bit
+        import test_ext
+        um, vm = 6.0, 0.0
+        s = test_ext.base(100, 3000.0, 45, 400.0, 10.0, 21600.0, 3600.0)
+        s.update(ctrlat=39.75, ctrlon=-105.0, output_zs=1, ext_terrain=1, terrain_flag=True)
+        files = test_ext.hrrr("20260513_12z", range(3, 10))
+        s["ext_files"] = ",".join("'%s'" % os.path.basename(f) for f in files)
+        sm = dict(s, imove=1, umove=um, vmove=vm)
+        run("ter_mreal_fix", exe(np_), s, np=np_, files=files, timeout=8 * 3600)
+        run("ter_mreal_mov", exe(np_), sm, np=np_, files=files, timeout=8 * 3600)
+        res = {"fix": drift("ter_mreal_fix"), "mov": drift("ter_mreal_mov", umove=um, vmove=vm)}
+        print("  rms difference from HRRR, interior (u, v m/s; theta K), 3 lowest levels / all levels:")
+        print("    hour   fixed domain                         moving at %.0f m/s" % um)
+        for r1, r0 in zip(res["fix"], res["mov"]):
+            print("    %4.0f   " % r1[0] + " ".join("%5.2f" % x for x in r1[1:]) + "    " +
+                  " ".join("%5.2f" % x for x in r0[1:]))
+        ok &= len(res["mov"]) == 7 and all(np.isfinite(r[1:]).all() for r in res["mov"])
+        ok &= all(m[j] <= 1.2 * f[j] + 0.1 for f, m in zip(res["fix"], res["mov"]) for j in (4, 5, 6))
+        s1 = dict(sm, timax=3600.0, tapfrq=900.0, rstfrq=1800.0, restart_format=2)
+        run("ter_mreal_full", EXE, s1, np=1, files=files, timeout=4 * 3600)
+        run("ter_mreal_rst", EXE, dict(s1, irst=1, rstnum=1), np=1, files=files,
+            restart_from="ter_mreal_full", timeout=4 * 3600)
+        for f in outs("ter_mreal_rst"):
+            ok &= compare("ter_mreal_full", "ter_mreal_rst", os.path.basename(f)) == 0.0
+        ok &= compare("ter_mreal_full", "ter_mreal_rst", "cm1rst_000002.nc", skip=RST_BOOK) == 0.0
+        if np_ > 1:
+            run("ter_mreal_np%d" % np_, exe(np_), s1, np=np_, files=files, timeout=4 * 3600)
+            for f in outs("ter_mreal_full"):
+                ok &= compare("ter_mreal_full", "ter_mreal_np%d" % np_, os.path.basename(f)) == 0.0
     elif case == "rst":
         env = sw.wk_env(du=-7.0, dv=-3.0)
         def bub(X, Y, Z):
@@ -480,7 +654,12 @@ def main(case, np_, base_exe):
         s2 = dict(IDEAL, **st)
         s2.update(ext_read=1, ext_type="'wrf'", ext_files="'%s'" % os.path.basename(pr),
                   ext_terrain=1, terrain_flag=True)
-        run("ter_regt_base", base_exe, s2, np=1, files=[pr])
+        # the baseline predates the ext_dem_* options:  drop them
+        nl = os.path.join(RUNS, "regt_base_namelist.input")
+        os.makedirs(RUNS, exist_ok=True)
+        with open(os.path.join(ROOT, "run", "namelist.input")) as fi, open(nl, "w") as fo:
+            fo.writelines(l for l in fi if not l.strip().startswith("ext_dem_"))
+        run("ter_regt_base", base_exe, s2, np=1, files=[pr], namelist=nl)
         for f in outs("ter_regt_base"):
             ok &= compare("ter_regt_base", "ter_regt_new", os.path.basename(f)) == 0.0
     elif case == "mrest":
@@ -557,6 +736,292 @@ def main(case, np_, base_exe):
             print("  ter_mslip_m5 vs fixed:  %s near the hill (ground-relative), rms fixed / rms difference:  %s" %
                   (var, "  ".join("t=%d %.4f/%.4f" % r for r in rows)))
             ok &= all(r[2] < 0.1 * r[1] for r in rows if r[0] >= 3600)
+    elif case == "mfsbm":
+        # the cloud is a patch over the hill (RH 60% around it, so that the
+        # lateral boundaries do not feed it)
+        env = cloud_env(nbv=0.015, rh_in=0.6)
+        h = bell_at(1000.0, 10000.0, 20000.0)
+        p = make_ext("mfsbm", h, env, hours=(0, 3), nx=180, ny=80,
+                     moist=cloud_patch(20000.0, 0.0, 12000.0))
+        st = dict(nx=80, ny=40, nz=30, dz=400.0, timax=3600.0, tapfrq=600.0, zd=9000.0,
+                  imoist=1, ptype=60, restart_format=2, rstfrq=1800.0)
+        mv = dict(st, imove=1, umove=5.0)
+        ext_run("ter_mfsbm_fix", p, st, 1)
+        ext_run("ter_mfsbm_m5", p, mv, 1)
+        # the same over flat ground:  the moving frame itself (the patch is
+        # advected through the grid, and its edges diffuse) loses cloud
+        pf = make_ext("mfsbmflat", lambda X, Y: 300.0 + 0.0 * X, env, hours=(0, 3), nx=180, ny=80,
+                      moist=cloud_patch(20000.0, 0.0, 12000.0))
+        ext_run("ter_mfsbmflat_fix", pf, st, 1)
+        ext_run("ter_mfsbmflat_m5", pf, mv, 1)
+        runs = ["ter_mfsbm_fix", "ter_mfsbm_m5", "ter_mfsbmflat_fix", "ter_mfsbmflat_m5"]
+        noshift = os.environ.get("FSBM_NOSHIFT_EXE")
+        if noshift:
+            s3 = dict(IDEAL, **mv)
+            s3.update(ext_read=1, ext_type="'wrf'", ext_files="'%s'" % os.path.basename(p),
+                      ext_terrain=1, terrain_flag=True)
+            run("ter_mfsbm_m5ns", noshift, s3, np=1, files=[p])
+            runs.append("ter_mfsbm_m5ns")
+        for name in runs:
+            w = winds(name)
+            qc = [float(np.asarray(netCDF4.Dataset(f)["qc"][0]).sum()) for f in outs(name)]
+            print("  %-16s max spurious |u| %.4f |v| %.4f |w| %.4f m/s;  sum qc (g/kg) %s" %
+                  (name, max(r[1] for r in w), max(r[2] for r in w), max(r[3] for r in w),
+                   " ".join("%.1f" % (1e3 * q) for q in qc)))
+        win = (0.0, 35.0, -15.0, 15.0)
+        flat = shifted("ter_mfsbmflat_m5", "ter_mfsbmflat_fix", 5.0, var="qc", win=win, zmax=6000.0)
+        print("  flat ground, m5 vs fixed:  qc (ground-relative), rms fixed / rms difference:  %s" %
+              "  ".join("t=%d %.3e/%.3e" % r for r in flat))
+        for name in [r for r in runs if r.startswith("ter_mfsbm_m5")]:
+            for var in ("qc", "u", "w"):
+                rows = shifted(name, "ter_mfsbm_fix", 5.0, var=var, win=win, zmax=6000.0)
+                print("  %s vs fixed:  %s (ground-relative), rms fixed / rms difference:  %s" %
+                      (name, var, "  ".join("t=%d %.3e/%.3e" % r for r in rows)))
+                if name == "ter_mfsbm_m5" and var == "qc":
+                    # the hill adds little to the moving frame's own difference
+                    ok &= all(r[2] < 1.2 * f[2] for r, f in zip(rows, flat))
+        wf = max(max(r[1], r[2]) for r in winds("ter_mfsbm_fix"))
+        wm = max(max(r[1], r[2]) for r in winds("ter_mfsbm_m5"))
+        print("  spurious |u|, |v|:  moving %.4f, fixed %.4f m/s" % (wm, wf))
+        ok &= wm < 1.5 * wf + 0.02
+        # restart and processors
+        s2 = dict(IDEAL, **dict(mv, irst=1, rstnum=1))
+        s2.update(ext_read=1, ext_type="'wrf'", ext_files="'%s'" % os.path.basename(p),
+                  ext_terrain=1, terrain_flag=True)
+        run("ter_mfsbm_rst", EXE, s2, np=1, files=[p], restart_from="ter_mfsbm_m5")
+        ok &= len(outs("ter_mfsbm_rst")) > 0
+        for f in outs("ter_mfsbm_rst"):
+            ok &= compare("ter_mfsbm_m5", "ter_mfsbm_rst", os.path.basename(f)) == 0.0
+        ok &= compare("ter_mfsbm_m5", "ter_mfsbm_rst", "cm1rst_000002.nc", skip=RST_BOOK) == 0.0
+        if np_ > 1:
+            ext_run("ter_mfsbm_np%d" % np_, p, mv, np_)
+            ok &= len(outs("ter_mfsbm_np%d" % np_)) == len(outs("ter_mfsbm_m5")) > 0
+            for f in outs("ter_mfsbm_m5"):
+                ok &= compare("ter_mfsbm_m5", "ter_mfsbm_np%d" % np_, os.path.basename(f)) == 0.0
+            ok &= compare("ter_mfsbm_m5", "ter_mfsbm_np%d" % np_, "cm1rst_000002.nc",
+                          skip=RST_BOOK + MPI_BOOK) == 0.0
+    elif case == "msdm":
+        env = cloud_env(nbv=0.015, rh_in=0.6)
+        moist = cloud_patch(20000.0, 0.0, 12000.0)
+        p = make_ext("msdm", bell_at(1000.0, 10000.0, 20000.0), env, hours=(0, 3), nx=180, ny=80,
+                     moist=moist)
+        pf = make_ext("msdmflat", lambda X, Y: 300.0 + 0.0 * X, env, hours=(0, 3), nx=180, ny=80,
+                      moist=moist)
+        # 4 SDs per cell below sigma = 4.5 km;  longer substeps (condensation,
+        # coalescence, motion) than the defaults:  a cloud at rest on a 1 km grid
+        sdm = dict(sdm_cold=".false.", sdm_inisdnc=4.0, sdm_sdnmlvol=4.0e8, sdm_zupper=4500.0,
+                   sdm_dtcmph="0.5, 1.0, 2.0, 0.4, 0.1")
+        nl = nml_group("msdm", "sdm_params", sdm)
+        st = dict(nx=64, ny=32, nz=30, dz=400.0, timax=3600.0, tapfrq=600.0, zd=9000.0,
+                  imoist=1, ptype=70, restart_format=2, rstfrq=1800.0)
+        mv = dict(st, imove=1, umove=5.0)
+        for name, pp, s_, ter in (("ter_msdm_fix", p, st, 1), ("ter_msdm_m5", p, mv, 1),
+                                  ("ter_msdmflat_fix", pf, st, 1), ("ter_msdmflat_m5", pf, mv, 1),
+                                  ("ter_msdmflat_noter", pf, st, 0)):
+            ext_run(name, pp, s_, 1, terrain=ter, namelist=nl)
+        # the same flat pair with Morrison (ptype = 5):  the terrain path of
+        # the external data alone changes the cloud a little (near saturation)
+        ext_run("ter_msdmflat_m2m", pf, dict(st, ptype=5), 1, terrain=1)
+        ext_run("ter_msdmflat_m2m_noter", pf, dict(st, ptype=5), 1, terrain=0)
+        runs = ["ter_msdm_fix", "ter_msdm_m5", "ter_msdmflat_fix", "ter_msdmflat_m5", "ter_msdmflat_noter"]
+        for name in runs:
+            w = winds(name)
+            qc = [float(np.asarray(netCDF4.Dataset(f)["qc"][0]).sum()) for f in outs(name)]
+            print("  %-18s max spurious |u| %.4f |v| %.4f |w| %.4f m/s;  sum qc (g/kg) %s" %
+                  (name, max(r[1] for r in w), max(r[2] for r in w), max(r[3] for r in w),
+                   " ".join("%.1f" % (1e3 * q) for q in qc)))
+        win = (5.0, 32.0, -12.0, 12.0)
+        flat = shifted("ter_msdmflat_m5", "ter_msdmflat_fix", 5.0, var="qc", win=win, zmax=6000.0)
+        hill = shifted("ter_msdm_m5", "ter_msdm_fix", 5.0, var="qc", win=win, zmax=6000.0)
+        nt = shifted("ter_msdmflat_noter", "ter_msdmflat_fix", 0.0, var="qc", win=win, zmax=6000.0)
+        for lab, rows in (("hill, m5 vs fixed", hill), ("flat, m5 vs fixed", flat),
+                          ("flat, no terrain vs terrain code", nt)):
+            print("  %-34s qc (ground-relative), rms / rms difference:  %s" %
+                  (lab, "  ".join("t=%d %.3e/%.3e" % r for r in rows)))
+        ok &= all(r[2] < 1.5 * f[2] for r, f in zip(hill, flat))
+        def qsum(n):
+            return np.array([float(np.asarray(netCDF4.Dataset(f)["qc"][0]).sum()) for f in outs(n)[1:]])
+        rs = qsum("ter_msdmflat_fix") / qsum("ter_msdmflat_noter")
+        rm = qsum("ter_msdmflat_m2m") / qsum("ter_msdmflat_m2m_noter")
+        print("  flat, sum qc terrain code / no terrain:  SDM %s;  Morrison %s" %
+              (" ".join("%.4f" % x for x in rs), " ".join("%.4f" % x for x in rm)))
+        ok &= bool(np.all(np.abs(rs - rm) < 0.01))
+        wf = max(max(r[1], r[2]) for r in winds("ter_msdm_fix"))
+        wm = max(max(r[1], r[2]) for r in winds("ter_msdm_m5"))
+        print("  spurious |u|, |v|:  moving %.4f, fixed %.4f m/s" % (wm, wf))
+        ok &= wm < 1.5 * wf + 0.02
+        s2 = dict(IDEAL, **dict(mv, irst=1, rstnum=1))
+        s2.update(ext_read=1, ext_type="'wrf'", ext_files="'%s'" % os.path.basename(p),
+                  ext_terrain=1, terrain_flag=True)
+        run("ter_msdm_rst", EXE, s2, np=1, files=[p], restart_from="ter_msdm_m5", namelist=nl)
+        ok &= len(outs("ter_msdm_rst")) > 0
+        for f in outs("ter_msdm_rst"):
+            ok &= compare("ter_msdm_m5", "ter_msdm_rst", os.path.basename(f)) == 0.0
+        if np_ > 1:
+            ext_run("ter_msdm_np%d" % np_, p, mv, np_, namelist=nl)
+            ok &= len(outs("ter_msdm_np%d" % np_)) == len(outs("ter_msdm_m5")) > 0
+            for f in outs("ter_msdm_m5"):
+                ok &= compare("ter_msdm_m5", "ter_msdm_np%d" % np_, os.path.basename(f)) == 0.0
+    elif case == "dem":
+        env = sw.stable_env()
+        h = bell(1000.0, 10000.0)
+        p = make_ext("dem", h, env, hours=(0, 3))
+        dm = make_dem("dem", h)
+        st = dict(timax=7200.0)
+        ext_run("ter_dem_t1", p, st, np_, terrain=1)
+        ext_run("ter_dem_t2", p, dict(st, ext_dem_smooth=0), np_, terrain=2, dem=dm)
+        z1 = field(outs("ter_dem_t1")[0], "zs")
+        z2 = field(outs("ter_dem_t2")[0], "zs")
+        x = np.asarray(netCDF4.Dataset(outs("ter_dem_t1")[0])["xh"][:], "f8") * 1e3
+        y = np.asarray(netCDF4.Dataset(outs("ter_dem_t1")[0])["yh"][:], "f8") * 1e3
+        X, Y = np.meshgrid(x - x.mean(), y - y.mean())
+        a1 = z1 - z1.min()
+        a2 = z2 - z2.min()
+        off = (np.hypot((a2 * X).sum() / a2.sum() - (a1 * X).sum() / a1.sum(),
+                        (a2 * Y).sum() / a2.sum() - (a1 * Y).sum() / a1.sum()))
+        dz = np.abs(z2 - z1).max()
+        print("  terrain:  max |zs(DEM) - zs(external)| %.2f m  (hill %.0f m);  centroid offset %.1f m" %
+              (dz, a1.max(), off))
+        ok &= dz < 0.02 * a1.max() and off < 50.0
+        for name in ("ter_dem_t1", "ter_dem_t2"):
+            print("  %s:" % name)
+            for t, du, dv, ww in winds(name):
+                print("    t = %6.0f s   max |u - u(0)| %.4f   |v| %.4f   |w| %.4f m/s" % (t, du, dv, ww))
+        w = winds("ter_dem_t2")
+        ok &= max(max(r[1], r[2]) for r in w) < 0.05
+        ok &= w[-1][1] < 1.5 * max(r[1] for r in w[:len(w) // 2 + 1])
+    elif case in ("demv", "mdem"):
+        env = sw.stable_env()
+        hv = lambda X, Y: (500.0 + 800.0 / (1.0 + ((X + 15e3) ** 2 + Y ** 2) / 6e3 ** 2) ** 1.5
+                           - 400.0 / (1.0 + ((X - 15e3) ** 2 + Y ** 2) / 6e3 ** 2) ** 1.5)
+        flat = lambda X, Y: 500.0 + 0.0 * X
+        if case == "demv":
+            p = make_ext("demv_flat", flat, env, hours=(0, 3))
+            pr = make_ext("demv_ref", hv, env, hours=(0, 3))
+            dm = make_dem("demv", hv)
+            st = dict(timax=7200.0)
+            ext_run("ter_demv_t2", p, dict(st, ext_dem_smooth=0), np_, terrain=2, dem=dm)
+            ext_run("ter_demv_ref", pr, st, np_, terrain=1)
+            f2 = outs("ter_demv_t2")[0]
+            fr = outs("ter_demv_ref")[0]
+            z2 = field(f2, "zs")
+            zr = field(fr, "zs")
+            zd2 = float(netCDF4.Dataset(os.path.join(RUNS, "ter_demv_t2", "cm1ext.nc")).zdatum)
+            zdr = float(netCDF4.Dataset(os.path.join(RUNS, "ter_demv_ref", "cm1ext.nc")).zdatum)
+            # MSL
+            m2 = z2 + zd2
+            mr = zr + zdr
+            inner = (slice(12, -12), slice(12, -12))
+            edge = np.concatenate([m2[0, :], m2[-1, :], m2[:, 0], m2[:, -1]])
+            print("  terrain (MSL):  DEM run %.1f to %.1f m,  reference %.1f to %.1f m;  "
+                  "inside max |difference| %.2f m;  boundary rows %.2f to %.2f m (external 500)" %
+                  (m2.min(), m2.max(), mr.min(), mr.max(), np.abs(m2 - mr)[inner].max(), edge.min(), edge.max()))
+            ok &= np.abs(m2 - mr)[inner].max() < 20.0 and np.abs(edge - 500.0).max() < 0.01
+            # initial theta at CM1's levels (both runs on nearly the same
+            # terrain inside):  the remap vs the external model's own columns
+            t2 = field(f2, "th")[:, 12:-12, 12:-12]
+            tr = field(fr, "th")[:, 12:-12, 12:-12]
+            print("  initial theta, DEM run vs reference (inside):  max |difference| %.3f K" %
+                  np.abs(t2 - tr).max())
+            ok &= np.abs(t2 - tr).max() < 0.5
+            worst = {}
+            for name in ("ter_demv_t2", "ter_demv_ref"):
+                print("  %s:" % name)
+                w = winds(name)
+                for t, du, dv, ww in w:
+                    print("    t = %6.0f s   max |u - u(0)| %.4f   |v| %.4f   |w| %.4f m/s" % (t, du, dv, ww))
+                worst[name] = max(max(r[1], r[2]) for r in w)
+            w = winds("ter_demv_t2")
+            print("  spurious |u|, |v|:  DEM %.4f   reference %.4f m/s" % (worst["ter_demv_t2"], worst["ter_demv_ref"]))
+            ok &= worst["ter_demv_t2"] < 0.05
+            ok &= w[-1][1] < 1.5 * max(r[1] for r in w[:len(w) // 2 + 1])
+        else:
+            # compact hill and valley (cos**2, radius 10 km), nx = 120:  the
+            # hill drifts 18 km toward the west edge in an hour and stays
+            # clear of the blend zone (the outer nest_nrelax = 10 cells),
+            # where the terrain would change in time as it passed through
+            # (real forcing, README.extdata)
+            def hc(X, Y):
+                def cos2(x0, h):
+                    r = np.minimum(np.sqrt((X - x0) ** 2 + Y ** 2) / 10e3, 1.0)
+                    return h * np.cos(0.5 * np.pi * r) ** 2
+                return 500.0 + cos2(-15e3, 800.0) - cos2(15e3, 400.0)
+            p = make_ext("mdem_flat", flat, env, hours=(0, 3), nx=180)
+            dm = make_dem("mdem", hc, nx=180)
+            st = dict(nx=120, ny=120, timax=3600.0, tapfrq=900.0, imove=1, umove=5.0, rstfrq=1800.0,
+                      restart_format=2, ext_dem_smooth=1)
+            ext_run("ter_mdem_full", p, st, 1, terrain=2, dem=dm)
+            w = winds("ter_mdem_full")
+            for t, du, dv, ww in w:
+                print("    t = %6.0f s   max |u - u(0)| %.4f   |v| %.4f   |w| %.4f m/s" % (t, du, dv, ww))
+            mw = max(max(r[1], r[2]) for r in w)
+            print("  moving over the DEM:  spurious |u|, |v| < 0.05 m/s:  max %.4f" % mw)
+            ok &= mw < 0.05
+            s2 = dict(IDEAL, **dict(st, irst=1, rstnum=1))
+            s2.update(ext_read=1, ext_type="'wrf'", ext_files="'%s'" % os.path.basename(p),
+                      ext_terrain=2, terrain_flag=True, ext_dem_file="'%s'" % os.path.basename(dm))
+            run("ter_mdem_rst", EXE, s2, np=1, files=[p, dm], restart_from="ter_mdem_full")
+            for f in outs("ter_mdem_rst"):
+                ok &= compare("ter_mdem_full", "ter_mdem_rst", os.path.basename(f)) == 0.0
+            ok &= compare("ter_mdem_full", "ter_mdem_rst", "cm1rst_000002.nc", skip=RST_BOOK) == 0.0
+            if np_ > 1:
+                ext_run("ter_mdem_np%d" % np_, p, st, np_, terrain=2, dem=dm)
+                ok &= len(outs("ter_mdem_np%d" % np_)) == len(outs("ter_mdem_full")) > 0
+                for f in outs("ter_mdem_full"):
+                    ok &= compare("ter_mdem_full", "ter_mdem_np%d" % np_, os.path.basename(f)) == 0.0
+                ok &= compare("ter_mdem_full", "ter_mdem_np%d" % np_, "cm1rst_000002.nc",
+                              skip=RST_BOOK + MPI_BOOK) == 0.0
+    elif case == "dsfc":
+        # ext_dem_sfcadj:  the skin 3 K warmer than the air at the ground
+        # (daytime, upward fluxes), an 800 m hill and a 400 m valley in the
+        # DEM only, over flat external terrain.  With the adjustment the skin
+        # temperature is as in the reference (the terrain in the external
+        # file, skin 3 K above its own ground air), so the sensible heat
+        # flux is too;  the moisture flux is the external model's (the
+        # flat run's:  moisture availability rescaled);  5 m/s wind
+        env = sw.stable_env(qv=0.003, u0=5.0)
+        hv = lambda X, Y: (500.0 + 800.0 / (1.0 + ((X + 15e3) ** 2 + Y ** 2) / 6e3 ** 2) ** 1.5
+                           - 400.0 / (1.0 + ((X - 15e3) ** 2 + Y ** 2) / 6e3 ** 2) ** 1.5)
+        flat = lambda X, Y: 500.0 + 0.0 * X
+        p = make_ext("dsfc_flat", flat, env, hours=(0, 3), tsk_off=3.0)
+        pr = make_ext("dsfc_ref", hv, env, hours=(0, 3), tsk_off=3.0)
+        dm = make_dem("dsfc", hv)
+        st = dict(timax=60.0, tapfrq=60.0, imoist=1, ptype=5, sfcmodel=1, isfcflx=1,
+                  output_sfcflx=1, output_sfcparams=1, ext_dem_smooth=0)
+        ext_run("ter_dsfc_t2", p, st, np_, terrain=2, dem=dm)
+        ext_run("ter_dsfc_t2off", p, dict(st, ext_dem_sfcadj=0), np_, terrain=2, dem=dm)
+        ext_run("ter_dsfc_ref", pr, st, np_, terrain=1)
+        ext_run("ter_dsfc_flat", p, st, np_, terrain=1)
+        inner = (slice(12, -12), slice(12, -12))
+        def last(name, v):
+            return field(outs(name)[-1], v)[inner]
+        def rms(a):
+            return float(np.sqrt(np.mean(a ** 2)))
+        tr = last("ter_dsfc_ref", "tsk")
+        for v in ("tsk", "hfx", "qfx"):
+            r = last("ter_dsfc_ref", v)
+            f = last("ter_dsfc_flat", v)
+            a = last("ter_dsfc_t2", v)
+            b = last("ter_dsfc_t2off", v)
+            print("  %-4s  reference %9.3g to %9.3g;  rms difference from the reference:  adjusted %.3g   "
+                  "not adjusted %.3g;  from the flat run:  adjusted %.3g   not adjusted %.3g" %
+                  (v, r.min(), r.max(), rms(a - r), rms(b - r), rms(a - f), rms(b - f)))
+            if v == "tsk":
+                ok &= np.abs(a - r).max() < 0.3
+                ok &= rms(a - r) < 0.2 * rms(b - r)
+            elif v == "hfx":
+                ok &= rms(a - r) < 0.3 * rms(b - r)
+        # the moisture flux over the heat flux (the wind and stability, which
+        # the terrain changes, cancel):  the external model's (the flat run)
+        bw = {n: last(n, "qfx") / last(n, "hfx") for n in ("ter_dsfc_t2", "ter_dsfc_flat", "ter_dsfc_ref")}
+        e = rms(bw["ter_dsfc_t2"] / bw["ter_dsfc_flat"] - 1.0)
+        print("  qfx/hfx, relative rms difference from the flat run:  adjusted %.4f   (reference %.4f)" %
+              (e, rms(bw["ter_dsfc_ref"] / bw["ter_dsfc_flat"] - 1.0)))
+        ok &= e < 0.03
+        if np_ > 1:
+            ext_run("ter_dsfc_t2s", p, st, 1, terrain=2, dem=dm)
+            for f in outs("ter_dsfc_t2s"):
+                ok &= compare("ter_dsfc_t2s", "ter_dsfc_t2", os.path.basename(f)) == 0.0
     elif case == "mrst":
         env = sw.wk_env(du=-7.0, dv=-3.0)
         def bub(X, Y, Z):
@@ -585,6 +1050,63 @@ def main(case, np_, base_exe):
                 ok &= compare("ter_mrst_full2", "ter_mrst_np%d" % np_, os.path.basename(f)) == 0.0
             ok &= compare("ter_mrst_full2", "ter_mrst_np%d" % np_, "cm1rst_000002.nc",
                           skip=RST_BOOK + MPI_BOOK) == 0.0
+    elif case == "wofs":
+        wf = os.path.join(os.path.dirname(ROOT), "output_mean.nc.202205240000")
+        if not os.path.exists(wf):
+            print("wofs   SKIP (no %s)" % wf, flush=True)
+            return True
+        s = dict(nx=80, ny=80, nz=46, dx=1000.0, dy=1000.0, dz=375.0, dtl=5.0,
+                 timax=3600.0, tapfrq=600.0, statfrq=-60.0, output_format=2,
+                 imoist=1, ptype=27, cm1setup=1, sfcmodel=3, isfcflx=1, radopt=0,
+                 icor=1, irbc=4, irdamp=1, zd=14000.0, apmasscon=0, isnd=7, iinit=0,
+                 lspgrad=0, ctrlat=33.84, ctrlon=-102.76, ext_read=1, ext_type="'wrf'",
+                 ext_files="'%s'" % os.path.basename(wf), ext_mavail=1, ext_margin=40000.0,
+                 ext_terrain=1, terrain_flag=True, imove=1, umove=1.0, vmove=8.0, automove=1,
+                 output_zs=1, output_w=1, output_dbz=1, output_rain=1, output_uh=1,
+                 rstfrq=1800.0, restart_format=2)
+        run("ter_wofs_full", EXE, s, np=1, files=[wf], timeout=6 * 3600)
+        fs = outs("ter_wofs_full")
+        print("  time   max dBZ   max w   max UH   UH max from the centre (km)   dBZ>40 centroid (km)")
+        rows = []
+        for f in fs:
+            d = netCDF4.Dataset(f)
+            t = float(d["time"][0])
+            dbz = np.asarray(d["dbz"][0], "f8")
+            w = np.asarray(d["winterp"][0] if "winterp" in d.variables else d["w"][0], "f8")
+            x = np.asarray(d["xh"][:], "f8")
+            y = np.asarray(d["yh"][:], "f8")
+            uh = np.asarray(d["uh"][0], "f8")
+            col = dbz.max(axis=0)
+            m = col > 40.0
+            X, Y = np.meshgrid(x - x.mean(), y - y.mean())
+            cx = X[m].mean() if m.any() else np.nan
+            cy = Y[m].mean() if m.any() else np.nan
+            ju, iu = np.unravel_index(uh.argmax(), uh.shape)
+            rows.append((t, dbz.max(), w.max(), uh.max(), X[ju, iu], Y[ju, iu], cx, cy))
+        dl = None
+        csv = os.path.join(RUNS, "ter_wofs_full", "cm1out_lqg.csv")
+        if os.path.exists(csv):
+            dl = open(csv).read().splitlines()
+        for r in rows:
+            print("  %5.0f   %5.1f   %5.1f   %6.0f      %6.1f %6.1f              %6.1f %6.1f" % r)
+        if dl:
+            print("  cm1out_lqg.csv:  %d rows;  last:  %s" % (len(dl) - 1, dl[-1][:160]))
+        ok &= len(rows) == 7
+        ok &= all(np.isfinite(r[1:3]).all() for r in rows)
+        ok &= rows[-1][1] > 50.0 and max(r[2] for r in rows[1:]) > 15.0
+        # the mesocyclone (UH maximum) stays near the centre of the moving domain
+        ok &= all(np.hypot(r[4], r[5]) < 10.0 for r in rows[1:])
+        # restart (netCDF, from 30 min) and 1 vs np processors bit for bit
+        s1 = s
+        run("ter_wofs_rst", EXE, dict(s1, irst=1, rstnum=1), np=1, files=[wf],
+            restart_from="ter_wofs_full", timeout=6 * 3600)
+        for f in outs("ter_wofs_rst"):
+            ok &= compare("ter_wofs_full", "ter_wofs_rst", os.path.basename(f)) == 0.0
+        ok &= compare("ter_wofs_full", "ter_wofs_rst", "cm1rst_000002.nc", skip=RST_BOOK) == 0.0
+        if np_ > 1:
+            run("ter_wofs_np%d" % np_, exe(np_), s1, np=np_, files=[wf], timeout=6 * 3600)
+            for f in outs("ter_wofs_full"):
+                ok &= compare("ter_wofs_full", "ter_wofs_np%d" % np_, os.path.basename(f)) == 0.0
     else:
         raise SystemExit(__doc__)
     print("%-6s %s" % (case, "PASS" if ok else "FAIL"), flush=True)

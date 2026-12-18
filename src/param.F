@@ -378,6 +378,10 @@
       ext_mavail = 2
       ext_margin = 0.0
       ext_terrain = 0
+      ext_dem_file = 'dem.nc'
+      ext_dem_smooth = 2
+      ext_dem_blend = -1
+      ext_dem_sfcadj = 1
       read(20,nml=ext_params,end=725)
 725   continue
       rewind(20)
@@ -709,6 +713,10 @@
       call MPI_BCAST(ext_mavail  ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(ext_margin  ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(ext_terrain ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(ext_dem_file,len(ext_dem_file),MPI_CHARACTER,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(ext_dem_smooth,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(ext_dem_blend ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(ext_dem_sfcadj,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(ctrlat ,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(ctrlon ,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(year   ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
@@ -2184,13 +2192,13 @@
       ! (a moving domain over the external terrain, ext_terrain = 1, is
       ! checked below:  tmove, terrmove.F)
       IF( terrain_flag .and. (imove.ne.0) .and.                       &
-          .not.( ext_read.eq.1 .and. ext_terrain.eq.1 ) )THEN
+          .not.( ext_read.eq.1 .and. ext_terrain.ge.1 ) )THEN
         if(myid.eq.0)then
         print *
         print *,'  imove = ',imove
         print *
         print *,'  imove must be 0 when using terrain '
-        print *,'  (unless the terrain comes from the external data:  ext_read = 1, ext_terrain = 1) '
+        print *,'  (unless the terrain comes from the external data:  ext_read = 1, ext_terrain = 1 or 2) '
         print *
         print *,'   stopping model .... '
         print *
@@ -2584,9 +2592,9 @@
 #endif
           call stopcm1
         ENDIF
-        IF( ext_terrain.eq.1 )THEN
+        IF( ext_terrain.ge.1 )THEN
           ! cm1nest.nc holds fields at fixed heights over flat ground
-          if(myid.eq.0) print *,'  nest_write=1 is not available with ext_terrain = 1 (terrain) '
+          if(myid.eq.0) print *,'  nest_write=1 is not available with ext_terrain >= 1 (terrain) '
 #ifdef MPI
           call MPI_BARRIER (MPI_COMM_WORLD,ierr)
 #endif
@@ -2613,14 +2621,18 @@
           call stopcm1
         ENDIF
         ! terrain:  ext_terrain = 0 flattens the external terrain (ext_zflat);
-        ! ext_terrain = 1 uses it as CM1's terrain (terrain_flag = .true.)
-        IF( ext_terrain.lt.0 .or. ext_terrain.gt.1 .or.                     &
-            (ext_terrain.eq.1 .and. .not.terrain_flag) .or.                 &
+        ! ext_terrain = 1 uses it as CM1's terrain (terrain_flag = .true.);
+        ! ext_terrain = 2:  a DEM inside, the external terrain at the edges
+        IF( ext_terrain.lt.0 .or. ext_terrain.gt.2 .or.                     &
+            (ext_terrain.ge.1 .and. .not.terrain_flag) .or.                 &
+            (ext_terrain.eq.2 .and. ext_dem_smooth.lt.0) .or.               &
+            (ext_terrain.eq.2 .and. (ext_dem_sfcadj.lt.0 .or. ext_dem_sfcadj.gt.1)) .or. &
             (ext_terrain.eq.0 .and. terrain_flag) )THEN
           if(myid.eq.0)then
           print *
           print *,'  ext_read=1:  ext_terrain = 0 (flattened terrain) needs terrain_flag = .false., '
-          print *,'               ext_terrain = 1 (the external terrain) needs terrain_flag = .true. '
+          print *,'               ext_terrain = 1 (the external terrain) and 2 (a DEM) need terrain_flag = .true. '
+          print *,'               ext_dem_smooth >= 0,  ext_dem_sfcadj = 0 or 1 '
           print *,'    (got ext_terrain = ',ext_terrain,', terrain_flag = ',terrain_flag,')'
           print *
           endif
@@ -2639,7 +2651,7 @@
       ENDIF
       IF( nest_read.eq.1 )THEN
         IF( wbc.ne.2 .or. ebc.ne.2 .or. sbc.ne.2 .or. nbc.ne.2 .or.                  &
-            axisymm.ne.0 .or. (terrain_flag .and. ext_terrain.ne.1) .or.             &
+            axisymm.ne.0 .or. (terrain_flag .and. ext_terrain.lt.1) .or.             &
             nx.le.1 .or. ny.le.1 .or.                                                &
             (psolver.ne.2 .and. psolver.ne.3 .and. psolver.ne.7) .or.                &
             nudgeobc.ne.0 .or. hrdamp.ne.0 .or. roflux.ne.0 .or. apmasscon.ne.0 .or. &
@@ -2649,7 +2661,7 @@
           print *,'  nest_read=1 (one-way nest) requires: '
           print *,'    wbc = ebc = sbc = nbc = 2  (got ',wbc,ebc,sbc,nbc,')'
           print *,'    a 3d Cartesian grid (axisymm = 0), without terrain (terrain_flag = .false.)'
-          print *,'      unless the terrain comes from the external data (ext_read = 1, ext_terrain = 1)'
+          print *,'      unless the terrain comes from the external data (ext_read = 1, ext_terrain = 1 or 2)'
           print *,'    psolver = 2, 3, or 7  (got ',psolver,')'
           print *,'    nudgeobc = 0, hrdamp = 0, roflux = 0  (got ',nudgeobc,hrdamp,roflux,')'
           print *,'    apmasscon = 0  (the nest mass follows the parent; got ',apmasscon,')'
@@ -2684,15 +2696,14 @@
       !-----
       ! a moving domain over the external terrain (terrmove.F):  the terrain
       ! moves through the grid and the coordinate moves with it
-      tmove = ( terrain_flag .and. imove.eq.1 .and. ext_read.eq.1 .and. ext_terrain.eq.1 )
-      IF( tmove .and. ( psolver.ne.3 .or. cuparam.ne.0 .or. ptype.eq.60 .or. ptype.eq.70 .or.  &
+      tmove = ( terrain_flag .and. imove.eq.1 .and. ext_read.eq.1 .and. ext_terrain.ge.1 )
+      IF( tmove .and. ( psolver.ne.3 .or. cuparam.ne.0 .or.  &
                         ipbl.ge.3 .or. stretch_x.ge.1 .or. stretch_y.ge.1 .or. psolver.eq.6 ) )THEN
         if(myid.eq.0)then
         print *
-        print *,'  a moving domain over the external terrain (imove = 1, ext_terrain = 1) requires: '
+        print *,'  a moving domain over the external terrain (imove = 1, ext_terrain >= 1) requires: '
         print *,'    psolver = 3  (got ',psolver,')'
         print *,'    cuparam = 0, ipbl = 0, 1 or 2  (got ',cuparam,ipbl,')'
-        print *,'    ptype other than 60 (FSBM) and 70 (SDM)  (got ',ptype,')'
         print *,'    stretch_x = stretch_y = 0  (got ',stretch_x,stretch_y,')'
         print *
         endif
@@ -3493,6 +3504,12 @@
       if(dowr) write(outfile,*) 'ext_mavail  =',ext_mavail
       if(dowr) write(outfile,*) 'ext_margin  =',ext_margin
       if(dowr) write(outfile,*) 'ext_terrain =',ext_terrain
+      if( ext_terrain.eq.2 )then
+        if(dowr) write(outfile,*) 'ext_dem_file   = ',trim(ext_dem_file)
+        if(dowr) write(outfile,*) 'ext_dem_smooth =',ext_dem_smooth
+        if(dowr) write(outfile,*) 'ext_dem_blend  =',ext_dem_blend
+        if(dowr) write(outfile,*) 'ext_dem_sfcadj =',ext_dem_sfcadj
+      endif
       if(dowr) write(outfile,*)
 
       ! tornado-vortex simulations (&torsim_params, tornado.F):

@@ -68,7 +68,7 @@ def hydro(zs, th, qv, psfc):
 
 
 def write(path, grid, hgt, env, times, nz=100, ztop=22000.0, bubble=None, psfc=1.0e5,
-          tsk=None, w=None):
+          tsk=None, w=None, moist=None, tsk_off=0.0):
     """
     hgt(ny, nx):  terrain (m MSL)
     env(z):  returns theta, qv, u, v at heights z (m MSL, any shape)
@@ -76,6 +76,10 @@ def write(path, grid, hgt, env, times, nz=100, ztop=22000.0, bubble=None, psfc=1
     bubble(X, Y, Z):  theta perturbation (K) at the first time (X, Y relative
                       to the centre, Z above the ground)
     w(X, Y, Z, n):  optional vertical velocity (m/s) at time n
+    moist(X, Y, Z, th, qv, p):  optional, returns theta, qv (at all times;
+                      Z m MSL, p Pa) in place of env's
+    tsk_off:  skin temperature minus the air temperature at the ground (K;
+                      when tsk is None)
     """
     ny, nx = hgt.shape
     eta_w = np.linspace(0.0, 1.0, nz + 1)
@@ -117,6 +121,8 @@ def write(path, grid, hgt, env, times, nz=100, ztop=22000.0, bubble=None, psfc=1
     xc, yc = grid.fwd(grid.ctrlat, grid.ctrlon)
     lat, lon = grid.inv(xc + X, yc + Y)
     th, qv, u, v = env(Zm)
+    if moist is not None:
+        th, qv = moist(X[None], Y[None], Zm, th, qv, np.exp(lnp))
     for n, t in enumerate(times):
         T[n] = np.frombuffer(t.encode("ascii"), dtype="S1")
         thn = th.copy()
@@ -139,7 +145,8 @@ def write(path, grid, hgt, env, times, nz=100, ztop=22000.0, bubble=None, psfc=1
         v_v[n] = vf
         v2["HGT"][n] = hgt
         thsfc, _, _, _ = env(hgt)
-        v2["TSK"][n] = thsfc * (np.exp(np.interp(hgt, zf, np.log(pf))) / P00) ** (RD / CP) if tsk is None else tsk
+        v2["TSK"][n] = (thsfc * (np.exp(np.interp(hgt, zf, np.log(pf))) / P00) ** (RD / CP) + tsk_off
+                        if tsk is None else tsk)
         v2["XLAND"][n] = 1.0
         v2["XLAT"][n] = lat
         v2["XLONG"][n] = lon
