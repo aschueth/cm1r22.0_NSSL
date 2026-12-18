@@ -206,6 +206,7 @@ SRC   = constants.F \
 	mp_sdm.F \
 	heatsrc.F \
 	terrmove.F \
+	rad_terrain.F \
 	module_libmassv.F \
 	sf_sfclayrev.F \
 	cu_ntiedtke.F \
@@ -287,6 +288,7 @@ pdef.o: input.o bc.o comm.o
 pdcomp.o: constants.o input.o poiss.o ib_module.o
 poiss.o: input.o singleton.o
 rad_rrtmgp.o: input.o constants.o module_ra_rrtmg_lw.o
+rad_terrain.o: input.o constants.o
 nest.o: constants.o input.o bc.o init_surface.o extdata.o
 tornado.o: constants.o input.o
 tor_recycle.o: input.o tornado.o
@@ -294,7 +296,7 @@ tlm.o: constants.o input.o sfcphys.o
 ib7.o: constants.o input.o
 extdata.o: constants.o input.o
 autotrans.o: constants.o input.o misclibs.o bc.o comm.o tlm.o
-radiation_driver.o: constants.o input.o bc.o radtrns3d.o module_ra_etc.o module_ra_rrtmg_lw.o module_ra_rrtmg_sw.o rad_rrtmgp.o
+radiation_driver.o: constants.o input.o bc.o radtrns3d.o module_ra_etc.o module_ra_rrtmg_lw.o module_ra_rrtmg_sw.o rad_rrtmgp.o rad_terrain.o
 radtrns3d.o: irrad3d.o sorad3d.o radlib3d.o
 restart_nc.o: 
 restart_write.o: input.o writeout_nc.o lsnudge.o restart_nc.o autotrans.o tlm.o mp_fsbm.o mp_sdm.o

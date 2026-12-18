@@ -135,6 +135,7 @@
  minute  =       38,
  second  =       00,
  slant_sw =       0,
+ rad_terrain =    1,
  /
 
  &param12

@@ -242,6 +242,7 @@
       rewind(20)
 
       slant_sw = 0
+      rad_terrain = 1
       read(20,nml=param11,end=711)
 711   continue
       rewind(20)
@@ -688,6 +689,7 @@
       call MPI_BCAST(radopt   ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(dtrad  ,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(slant_sw,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(rad_terrain,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(nest_write  ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(nest_wfrq   ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(nest_wstart ,1,MPI_REAL   ,0,MPI_COMM_WORLD,ierr)
@@ -2578,6 +2580,20 @@
         call stopcm1
       ENDIF
       !-----
+      IF( rad_terrain.lt.0 .or. rad_terrain.gt.1 )THEN
+        if(myid.eq.0)then
+        print *
+        print *,'  rad_terrain = ',rad_terrain,'   (0 or 1)'
+        print *
+        print *,'   stopping model .... '
+        print *
+        endif
+#ifdef MPI
+        call MPI_BARRIER (MPI_COMM_WORLD,ierr)
+#endif
+        call stopcm1
+      ENDIF
+      !-----
       ! one-way nesting:
       IF( nest_write.eq.1 )THEN
         IF( nest_wfrq.le.0.0 .or. nest_wx2.le.nest_wx1 .or. nest_wy2.le.nest_wy1 .or. axisymm.ne.0 )THEN
@@ -3482,6 +3498,7 @@
       if(dowr) write(outfile,*) 'radopt    =',radopt
       if(dowr) write(outfile,*) 'dtrad     =',dtrad
       if(dowr) write(outfile,*) 'slant_sw  =',slant_sw
+      if(dowr) write(outfile,*) 'rad_terrain =',rad_terrain
       if(dowr) write(outfile,*)
       if(dowr) write(outfile,*) 'nest_write  =',nest_write
       if(dowr) write(outfile,*) 'nest_wfrq   =',nest_wfrq

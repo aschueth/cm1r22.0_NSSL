@@ -40,6 +40,7 @@
       use module_ra_rrtmg_sw , only : rrtmg_swrad
 #ifdef RRTMGP
       use rad_rrtmgp_module, only : rrtmgp_cm1_run
+      use rad_terrain_module, only : rad_terrain_sfc
 #endif
 
       implicit none
@@ -778,6 +779,10 @@
              call stopcm1
 #endif
         ENDIF  rrtmg_or_rrtmgp
+
+        ! terrain (rad_terrain = 1):  slope, aspect and shadows in the
+        ! surface shortwave
+        call rad_terrain_sfc(zf,coszen,hrang,xlat,albd,swdnb,swupb,swddir,swddni,gsw)
 
         IF( eqtset.eq.2 )THEN
           ! for Bryan-Fritsch equation set:

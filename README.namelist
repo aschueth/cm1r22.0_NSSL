@@ -1098,8 +1098,52 @@
           domain total of the shortwave heating is not exactly conserved.
         - Requires axisymm=0.  Works with MPI.  Cost:  small (in tests, no
           measurable change of the radiation time).
-        - Terrain:  heights above the ground of the terrain-following levels
-          are used (approximation).
+        - Terrain (terrain_flag):  the tilted column of a surface point
+          takes the air at that point's own layer heights (the ray
+          displaced by the nominal height of the level, as without
+          terrain):  temperature and water vapor linear in height, cloud
+          properties from the nearest level;  it keeps the point's own
+          pressures (layer masses), and the water paths are per unit layer
+          mass times those.  A ray below the ground of the displaced point
+          takes its lowest level.  The heating rates go back to the heights
+          they were computed for (linear in height to the column's levels;
+          rays inside the terrain are left out).  The shading of the ground
+          by the terrain:  rad_terrain below.  (Before:  the levels were
+          sampled along the terrain-following coordinate and the pressures
+          built from the layer thicknesses of other columns, which over
+          terrain could leave RRTMGP's pressure range and stop the model.)
+
+ rad_terrain - Slope, aspect and terrain shadows in the surface shortwave
+               (radopt=2 or 3, with terrain;  no effect on flat ground)
+
+               0 = no:  the shortwave on a horizontal surface
+               1 = yes (default)
+
+        The direct beam on a sloped surface, per unit horizontal area, is
+        the horizontal value times  1 - (dzs/dx*ex + dzs/dy*ey)/cos(zenith)
+        ((ex,ey) = horizontal part of the unit vector toward the sun, x east,
+        y north;  0 where the surface faces away from the sun), and 0 where
+        the ray toward the sun passes below the terrain (shadows, marched over
+        the whole domain;  not beyond its edges).  Applies to swddir, swdnb,
+        swupb and gsw (which the surface models use);  the diffuse shortwave
+        (no sky-view factor), the clear-sky diagnostics and the heating of
+        the atmosphere are unchanged.  The mean of the slope factor over a
+        closed region is 1 (the direct beam is redistributed, not created).
+        Shadows need a uniform horizontal grid (stretched:  slope and aspect
+        only).  The x axis is taken as east (the rotation of an external
+        model's grid from north is not accounted for).  The log reports the
+        sun's zenith and azimuth and the number of points in shadow.
+        Results do not depend on the number of processors.
+        Tests (tests/test_radter.py, a 1500 m ridge and a 700 m hill, the
+        sun 13 degrees above the horizon):  shadows the same points as rays
+        traced over the analytic terrain (280 of 280);  the change of the
+        surface shortwave within 1.3 W/m2 rms of the slope factor times the
+        direct beam (153 W/m2);  the slant path over that terrain in an
+        atmosphere uniform in height:  surface shortwave within 0.2 W/m2 of
+        vertical columns, heating within 1.1% rms;  a cloud's shadow on the
+        hill where rays traced through the cloud field put it (overlap 0.8;
+        vertical columns 0);  rad_terrain = 0 and flat ground bit for bit
+        as before;  1 vs 4 processors bit for bit.
 
         Yet Another Note:  the radiation schemes uses three important 
         pieces of information from the surface section (param12) below:

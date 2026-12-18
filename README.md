@@ -22,7 +22,7 @@ features have their own READMEs.
 | Feature | Switch | Docs | Tests | Commit |
 |---|---|---|---|---|
 | [netCDF restart files](#netcdf-restart-files) | `restart_format = 2` | `README.restart_netcdf` | `tests/test_scenarios.py` | 2250076 |
-| [RTE+RRTMGP radiation, slant-path shortwave](#rterrtmgp-radiation) | `radopt = 3`, `slant_sw = 1` | `README.namelist` (param11) | `tests/test_scenarios.py` | 27cc8e0 |
+| [RTE+RRTMGP radiation, slant-path shortwave](#rterrtmgp-radiation) | `radopt = 3`, `slant_sw = 1`; `rad_terrain = 1` over terrain | `README.namelist` (param11) | `tests/test_scenarios.py`, `tests/test_radter.py` | 27cc8e0 |
 | [One-way nesting](#one-way-nesting) | `&nest_params` | `README.nest` | `tests/test_nest.py` | 9083c74 |
 | [HRRR / WRF initial and boundary conditions](#hrrr--wrf-initial-and-boundary-conditions) | `&ext_params` | `README.extdata` | `tests/test_ext.py` | 3850574 |
 | [LQG storm-centering (automove)](#lqg-storm-centering-automove) | `automove = 1–4` | `README.namelist` (param2) | `tests/test_lqg.py` | 32e8a00 |
@@ -112,7 +112,11 @@ from binary files gives identical results. See `README.restart_netcdf`.
   the tilted column that points at the sun, and the heating is put back
   where it was computed. The sun's position is updated every `dtrad`. It
   works with MPI and on horizontally stretched grids. Requires
-  `axisymm = 0`.
+  `axisymm = 0`. Over terrain each tilted column samples the air at its
+  own layer heights and keeps its own pressures.
+- **`rad_terrain = 1`** (default; `radopt = 2` or `3` with terrain): slope
+  and aspect of the ground and terrain shadows in the surface shortwave
+  (the direct beam). See `README.namelist` (param11).
 
 ## One-way nesting
 

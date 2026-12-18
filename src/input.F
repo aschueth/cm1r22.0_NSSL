@@ -304,6 +304,9 @@
                         outunits
       ! radopt=3 only:  slant-path (tilted column) shortwave (0=no, 1=yes)
       integer :: slant_sw
+      ! radopt=2,3 with terrain:  slope, aspect and terrain shadows in the
+      ! surface shortwave (0=no, 1=yes)
+      integer :: rad_terrain
 
       namelist /param1/ dx,dy,dz,dtl,cfl_limit,timax,run_time,          &
                         tapfrq,rstfrq,statfrq,prclfrq
@@ -364,7 +367,7 @@
               stat_pcn,stat_qsrc
       namelist /param11/                                                      &
               radopt,dtrad,ctrlat,ctrlon,year,month,day,hour,minute,second,   &
-              slant_sw
+              slant_sw,rad_terrain
       namelist /param12/                                                      &
               isfcflx,sfcmodel,oceanmodel,initsfc,                            &
               tsk0,tmn0,xland0,lu0,season,                                    &

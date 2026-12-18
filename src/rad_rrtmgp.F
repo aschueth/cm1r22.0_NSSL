@@ -123,6 +123,10 @@
   real(wp), allocatable, save, dimension(:) :: xfg, yfg   ! global cell faces (m)
   logical,  save :: havefaces = .false.
   real,     allocatable, save, dimension(:,:,:,:) :: fsl, ftmp
+  ! with terrain (slant_fields_ter):  height (m) at which layer k of a
+  ! tilted column samples the column (i,j), and the sigma of CM1's w levels
+  real,     allocatable, save, dimension(:,:,:) :: ztg
+  real,     allocatable, save, dimension(:) :: sgf
 
   real(wp), allocatable, target, save, dimension(:,:) ::                    &
       play, plev, tlay, tlev, h2o, o3v, lwp, iwp, rel, dei,                 &
@@ -153,7 +157,7 @@
 !  read coefficient files, set constant gas concentrations
 
   subroutine rrtmgp_cm1_init(myid,year)
-  use input, only : nk,ni,nj,nx,ny,slant_sw,myi,myj
+  use input, only : nk,ni,nj,nx,ny,slant_sw,myi,myj,terrain_flag
 #ifdef MPI
   use mpi
 #endif
@@ -241,6 +245,7 @@
   if( slant_sw.eq.1 )then
     allocate( mxf(nx,nk), mxb(nx,nk), myf(ny,nk), myb(ny,nk),               &
               xfg(nx+1), yfg(ny+1), fsl(ni,nj,nk,nfs), ftmp(ni,nj,nk,nfs) )
+    if( terrain_flag ) allocate( ztg(ni,nj,nk), sgf(nk+1) )
 #ifdef GPU_SEPMEM
 #ifdef GPU_SEPMEM
       call acc_gpu_push()
@@ -264,6 +269,8 @@
             '  SW bands,gpts = ',nbs,ngs
     print *,'                       co2 (ppmv) = ',co2*1.0e6_wp,'  layers above model top = ',nbuf
     if( slant_sw.eq.1 ) print *,'                       slant-path shortwave (slant_sw=1)'
+    if( slant_sw.eq.1 .and. terrain_flag )  &
+      print *,'                       slant-path shortwave over terrain:  sampled at the heights of each column'
   endif
 
   end subroutine rrtmgp_cm1_init
@@ -456,7 +463,8 @@
 
   subroutine slant_shifts(zf,coszen,xf,yf,isday)
   use input, only : ib,ie,jb,je,kb,ke,ibr,ier,jbr,jer,nk,nx,ny,dx,dy,ctrlat, &
-                    rad_declin,rad_hrang,myid,maxz,stretch_x,stretch_y,wbc,sbc
+                    rad_declin,rad_hrang,myid,maxz,stretch_x,stretch_y,wbc,sbc,  &
+                    terrain_flag
   use constants, only : pi
 #ifdef MPI
   use mpi
@@ -476,6 +484,12 @@
   dbuf = 0.0_wp
   ! (coszen is copied to the host in radiation_driver;  zf is on the GPU)
   !$acc update self(zf(1:1,1:1,1:nk+1)) if_present
+  if( myid.eq.0 .and. terrain_flag )then
+    ! sigma of the w levels (slant_fields_ter), from rank 0's first column
+    do k=1,nk+1
+      sgf(k) = (zf(1,1,k)-zf(1,1,1))*maxz/(zf(1,1,nk+1)-zf(1,1,1))
+    enddo
+  endif
   if( myid.eq.0 )then
     mu = coszen(1,1)
     if( mu.gt.0.0_wp )then
@@ -521,6 +535,7 @@
   endif
 #ifdef MPI
   call MPI_BCAST(ibuf,2*nk+1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+  if( terrain_flag ) call MPI_BCAST(sgf,nk+1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
   if( stretch_x.ne.0 .or. stretch_y.ne.0 )  &
   call MPI_BCAST(dbuf,2*nk,mpi_wp(),0,MPI_COMM_WORLD,ierr)
 #endif
@@ -698,6 +713,173 @@
   call shift_dir(ftmp,fsl,nfs,2,myf)
 
   end subroutine slant_fields
+
+!-----------------------------------------------------------------------
+!  slant-path shortwave over terrain (terrain_flag):  layer k of the
+!  tilted column of surface point P is the air at P's own layer-k height
+!  (zP + sigma_k*(maxz-zP)/maxz, zP = P's ground), at the point Q the ray
+!  reaches (displaced by the same nominal height sigma_k*tan(zenith) as
+!  without terrain).  The tilted column keeps P's own pressures (its layer
+!  masses);  it takes from Q, at that height, the temperature and water
+!  vapor (linear in height) and the cloud properties (nearest level;
+!  water paths per unit layer mass, times P's layer mass in
+!  rrtmgp_cm1_run).  A height below Q's ground (the ray inside the
+!  terrain) takes Q's lowest level.  Steps:  (1) P's ground height for
+!  each (Q,k) with the backward maps, (2) each Q samples its column at
+!  those heights (ztg), (3) the forward shifts.
+!  fsl(i,j,k,n) after the shifts:  n = 3 temperature, 4 h2o vmr,
+!  5, 6 liquid, ice water path per (g/m2 per kg/kg), 7, 8 sizes.
+
+  subroutine slant_fields_ter(zf,t3d,qv,qc,qi,qs,cldfra,effc,effi,effs,  &
+                              has_reqc,has_reqi,has_reqs)
+  use input, only : ib,ie,jb,je,kb,ke,ni,nj,nk,ibr,ier,jbr,jer,kbr,ker,maxz
+  implicit none
+  real, intent(in), dimension(ib:ie,jb:je,kb:ke+1) :: zf
+  real, intent(in), dimension(ib:ie,jb:je,kb:ke) :: t3d,qv,qc,qi,qs
+  real, intent(in), dimension(ibr:ier,jbr:jer,kbr:ker) :: cldfra,effc,effi,effs
+  integer, intent(in) :: has_reqc,has_reqi,has_reqs
+  integer :: i,j,k,kk,kn,lo,hi,m
+  real :: zp,zm,w,tt,qq
+  real, dimension(nk) :: zq
+  real(wp) :: wl,wi,rl,di
+
+#ifdef _OPENACC
+  print *,'  slant_sw=1 with terrain is not available in the GPU build'
+  call stopcm1
+#endif
+
+  ! (1) the ground height of the surface point whose layer k comes from (i,j)
+  do k=1,nk
+  do j=1,nj
+  do i=1,ni
+    ftmp(i,j,k,1) = zf(i,j,1)
+  enddo
+  enddo
+  enddo
+  call shift_dir(ftmp,fsl,1,2,myb)
+  call shift_dir(fsl,ftmp,1,1,mxb)
+
+  ! (2) sample each column at those heights
+  do j=1,nj
+  do i=1,ni
+    do k=1,nk
+      zq(k) = 0.5*(zf(i,j,k)+zf(i,j,k+1))
+    enddo
+    do k=1,nk
+      zp = ftmp(i,j,k,1)
+      zm = zp + 0.5*(sgf(k)+sgf(k+1))*(maxz-zp)/maxz
+      ztg(i,j,k) = zm
+      if( zm.le.zq(1) )then
+        kk = 1
+        w = 0.0
+      elseif( zm.ge.zq(nk) )then
+        kk = nk-1
+        w = 1.0
+      else
+        ! zq(lo) <= zm < zq(hi)
+        lo = 1
+        hi = nk
+        do while( hi-lo.gt.1 )
+          m = (lo+hi)/2
+          if( zm.ge.zq(m) )then
+            lo = m
+          else
+            hi = m
+          endif
+        enddo
+        kk = lo
+        w = (zm-zq(lo))/(zq(hi)-zq(lo))
+      endif
+      kn = kk
+      if( w.ge.0.5 ) kn = kk+1
+      tt = (1.0-w)*t3d(i,j,kk)+w*t3d(i,j,kk+1)
+      qq = (1.0-w)*qv(i,j,kk)+w*qv(i,j,kk+1)
+      call cloud_props(1.0_wp,cldfra(i,j,kn),qc(i,j,kn),qi(i,j,kn),qs(i,j,kn),  &
+                       effc(i,j,kn),effi(i,j,kn),effs(i,j,kn),                  &
+                       has_reqc,has_reqi,has_reqs,wl,wi,rl,di)
+      fsl(i,j,k,1) = 0.0
+      fsl(i,j,k,2) = 0.0
+      fsl(i,j,k,3) = tt
+      fsl(i,j,k,4) = vmr_h2o*max(1.0e-12,qq)
+      fsl(i,j,k,5) = wl
+      fsl(i,j,k,6) = wi
+      fsl(i,j,k,7) = rl
+      fsl(i,j,k,8) = di
+    enddo
+  enddo
+  enddo
+
+  ! (3) move to the tilted columns:  x, then y
+  call shift_dir(fsl,ftmp,nfs,1,mxf)
+  call shift_dir(ftmp,fsl,nfs,2,myf)
+
+  end subroutine slant_fields_ter
+
+!-----------------------------------------------------------------------
+!  slant-path shortwave over terrain:  the heating rates moved back to the
+!  column (i,j) belong to the heights ztg(i,j,k) (not CM1's levels of the
+!  column);  interpolate them (linear in height, end values held) to the
+!  column's own levels.  Heights below the ground (rays inside the
+!  terrain) are left out.
+
+  subroutine slant_back_ter(zf,a)
+  use input, only : ib,ie,jb,je,kb,ke,ni,nj,nk
+  implicit none
+  real, intent(in), dimension(ib:ie,jb:je,kb:ke+1) :: zf
+  real, intent(inout), dimension(ni,nj,nk,nfs) :: a
+  integer :: i,j,k,n,l,m
+  real :: zz(nk),h1(nk),h2(nk),zk,w,t1,t2,t3
+  do j=1,nj
+  do i=1,ni
+    n = 0
+    do k=1,nk
+      if( ztg(i,j,k).ge.zf(i,j,1) )then
+        ! insertion, sorted by height
+        m = n+1
+        do while( m.gt.1 )
+          if( zz(m-1).le.ztg(i,j,k) ) exit
+          zz(m) = zz(m-1)
+          h1(m) = h1(m-1)
+          h2(m) = h2(m-1)
+          m = m-1
+        enddo
+        zz(m) = ztg(i,j,k)
+        h1(m) = a(i,j,k,1)
+        h2(m) = a(i,j,k,2)
+        n = n+1
+      endif
+    enddo
+    do k=1,nk
+      zk = 0.5*(zf(i,j,k)+zf(i,j,k+1))
+      if( n.eq.0 )then
+        t1 = 0.0
+        t2 = 0.0
+      elseif( zk.le.zz(1) )then
+        t1 = h1(1)
+        t2 = h2(1)
+      elseif( zk.ge.zz(n) )then
+        t1 = h1(n)
+        t2 = h2(n)
+      else
+        l = 1
+        do while( zz(l+1).lt.zk )
+          l = l+1
+        enddo
+        t3 = zz(l+1)-zz(l)
+        if( t3.gt.0.0 )then
+          w = (zk-zz(l))/t3
+        else
+          w = 0.0
+        endif
+        t1 = (1.0-w)*h1(l)+w*h1(l+1)
+        t2 = (1.0-w)*h2(l)+w*h2(l+1)
+      endif
+      a(i,j,k,1) = t1
+      a(i,j,k,2) = t2
+    enddo
+  enddo
+  enddo
+  end subroutine slant_back_ter
 
 !-----------------------------------------------------------------------
 !  global index of the source point:  periodic, or clamped at the edges
@@ -919,7 +1101,7 @@
                  swupt,swuptc,swdnt,swdntc,swupb,swupbc,swdnb,swdnbc,        &
                  lwcf,swcf,glw,gsw,olr,coszr,swddir,swddni,swddif)
   use input, only : ib,ie,jb,je,kb,ke,ni,nj,nk,ibr,ier,jbr,jer,kbr,ker,      &
-                    ibl,iel,jbl,jel,slant_sw
+                    ibl,iel,jbl,jel,slant_sw,terrain_flag
   use constants, only : g,cp
   implicit none
 
@@ -955,8 +1137,15 @@
   slant = .false.
   if( slant_sw.eq.1 )then
     call slant_shifts(zf,coszen,xf,yf,slant)
-    if( slant ) call slant_fields(prs,p8w,t3d,qv,qc,qi,qs,cldfra,effc,effi,effs,  &
-                                  has_reqc,has_reqi,has_reqs)
+    if( slant )then
+      if( terrain_flag )then
+        call slant_fields_ter(zf,t3d,qv,qc,qi,qs,cldfra,effc,effi,effs,  &
+                              has_reqc,has_reqi,has_reqs)
+      else
+        call slant_fields(prs,p8w,t3d,qv,qc,qi,qs,cldfra,effc,effi,effs,  &
+                          has_reqc,has_reqi,has_reqs)
+      endif
+    endif
   endif
 
   !------------------------------------------
@@ -1077,7 +1266,33 @@
     ! slant-path shortwave:  atmosphere of the tilted columns
     ! (surface albedo and cos(zenith) stay those of the surface point)
 
-    IF( slant .and. nday.gt.0 )THEN
+    IF( slant .and. nday.gt.0 .and. terrain_flag )THEN
+      ! over terrain:  the column's own pressures (plev, play, and so o3v,
+      ! as filled above);  temperature, water vapor and clouds from the
+      ! tilted column (water paths times the column's own layer mass)
+      do icb=1,ncb
+        c = min(c0+icb-1,ntot)
+        j = (c-1)/ni + 1
+        i = c - (j-1)*ni
+        do k=1,nk
+          dp = (plev(icb,k)-plev(icb,k+1))/g*1000.0_wp
+          tlay(icb,k)   = min(tmax,max(tmin,real(fsl(i,j,k,3),wp)))
+          h2o(icb,k)    = fsl(i,j,k,4)
+          lwp(icb,k)    = dp*fsl(i,j,k,5)
+          iwp(icb,k)    = dp*fsl(i,j,k,6)
+          rel(icb,k)    = fsl(i,j,k,7)
+          dei(icb,k)    = fsl(i,j,k,8)
+        enddo
+        ptop = plev(icb,kt)
+        tofs = tlay(icb,nk) - t_std(play(icb,nk))
+        qtop = h2o(icb,nk)
+        do m=1,nbuf
+          tlay(icb,nk+m) = min(tmax,max(tmin,t_std(play(icb,nk+m))+tofs*play(icb,nk+m)/ptop))
+          h2o(icb,nk+m)  = qtop
+        enddo
+      enddo
+      call check( gas%set_vmr('h2o', h2o) )
+    ELSEIF( slant .and. nday.gt.0 )THEN
       !$ACC parallel loop gang vector private(c,i,j,k,m,ptop,tofs,qtop,pb)
       do icb=1,ncb
         c = min(c0+icb-1,ntot)
@@ -1238,6 +1453,7 @@
   IF( slant )THEN
     call shift_dir(ftmp,fsl,4,2,myb)
     call shift_dir(fsl,ftmp,4,1,mxb)
+    if( terrain_flag ) call slant_back_ter(zf,ftmp)
     !$ACC parallel loop gang vector collapse(2) private(k)
     do j=1,nj
     do i=1,ni
