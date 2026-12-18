@@ -40,8 +40,8 @@
       use module_ra_rrtmg_sw , only : rrtmg_swrad
 #ifdef RRTMGP
       use rad_rrtmgp_module, only : rrtmgp_cm1_run
-      use rad_terrain_module, only : rad_terrain_sfc
 #endif
+      use rad_terrain_module, only : rad_terrain_sfc
 
       implicit none
 
