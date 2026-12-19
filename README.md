@@ -37,7 +37,7 @@ features have their own READMEs.
 | [Fast spectral bin microphysics (FSBM-2)](#fast-spectral-bin-microphysics-fsbm-2) | `ptype = 60`, `&sbm_params` | `README.namelist` (sbm_params) | `tests/test_fsbm.py` | 6014f14 |
 | [Super-droplet microphysics (SCALE-SDM)](#super-droplet-microphysics-scale-sdm) | `ptype = 70`, `&sdm_params` | `README.namelist` (sdm_params) | `tests/test_sdm.py` | b3ea543 |
 | [Prescribed heat sources (tendency nudging)](#prescribed-heat-sources) | `&heat_params`, `toy.input` | `README.namelist` (heat_params) | `tests/test_heat.py` | b3bde79 |
-| [External terrain, fixed or moving domain](#hrrr--wrf-initial-and-boundary-conditions) | `ext_terrain = 1`, or `2` with a DEM (with `imove = 1` to move) | `README.extdata` | `tests/test_terrain.py` | 972590a, c6c2a40, a8de71c |
+| [External terrain, fixed or moving domain](#hrrr--wrf-initial-and-boundary-conditions) | `ext_terrain = 1`, or `2` with a DEM (with `imove = 1` to move) | `README.extdata` | `tests/test_terrain.py` | 972590a, c6c2a40, a8de71c, 4469e4b |
 
 **Reproducibility.** Every feature was tested to give bit-for-bit identical
 results across processor counts and across restarts (binary and netCDF
@@ -149,9 +149,20 @@ parent and nest base states may differ. See `README.nest`.
 - **Base state:** the domain mean of the first time (`isnd = 7`).
 - **Terrain:** `ext_terrain = 1` (with `terrain_flag = .true.`) uses the
   external terrain as CM1's terrain, on terrain-following levels. The
-  domain may be fixed or moving (`imove`, `automove`): over a moving domain
+  domain may be fixed or moving (`imove`, `automove`). Over a moving domain
   the terrain moves through the grid, and the levels move with the ground
-  (`src/terrmove.F`). The default (`ext_terrain = 0`) flattens it.
+  (arbitrary Lagrangian–Eulerian, `src/terrmove.F`):
+  - the grid velocity is taken out of the vertical advective fluxes;
+  - the ground's motion enters the lower boundary condition
+    (w = u·∇zs + ∂zs/∂t) and the divergence;
+  - after each step each column's base state is set at its new heights,
+    and θ′, π′ are split about it. Fields are never interpolated between
+    levels.
+
+  It requires `psolver = 3`, `cuparam = 0`, `ipbl <= 2`, and no horizontal
+  stretching. It works with FSBM and SDM, and restarts and 1 vs 4
+  processors are bit for bit. The default (`ext_terrain = 0`) flattens the
+  terrain.
 - **High-resolution terrain:** `ext_terrain = 2` uses a DEM inside the
   domain, blended to the external terrain at its edges. For example, SRTM
   at 30 m from `tools/dem_download.py`, averaged to CM1's grid spacing. The
