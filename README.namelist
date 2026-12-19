@@ -1656,10 +1656,10 @@
      ------ For the remaining variables, 0=no and 1=yes ------
 
  output_rain     - surface rainfall.  If imove = 1, two output fields are 
-                   generated.  The first (rn) is the accumulated rainfall
-                   at model grid points.  The second (rn2) is the translated
-                   rainfall pattern, assuming a lower surface is moving at 
-                   umove and vmove.
+                   generated.  The first (rain) is the accumulated rainfall
+                   at model grid points.  The second (rain2) is fixed to the
+                   ground:  the rainfall on the ground under the domain.
+                   (Swaths of moving domains, below.)
 
  output_hail     - surface hail accumulation (liquid equivalent). As for
                    output_rain. (Currently only useable with NSSL microphysics 
@@ -1668,8 +1668,8 @@
  output_sws      - maximum surface wind speed (aka, surface wind swath, sws)
                    If imove = 1, two output fields are generated.  The first 
                    (sws) is the max sws at model grid points.  The second 
-                   (sws2) is the translated sws pattern, assuming a lower 
-                   surface is moving at umove and vmove.
+                   (sws2) is fixed to the ground:  the max sws on the
+                   ground under the domain.
 
    Similar to output_sws:
 
@@ -1684,6 +1684,34 @@
  output_sus - maximum w at 5 km AGL (i.e., maximum updraft swath)
 
  output_shs - maximum integrated updraft helicity swath
+
+   Swaths of moving domains (imove = 1;  src/swath.F):  the ground-relative
+   copies (rain2, hail2, sws2, svs2, sps2, srs2, sgs2, sus2, shs2) follow
+   the ground by whole-cell shifts:  once the domain has moved a full cell
+   (the nearest whole number of cells moved since t = 0, as for the
+   surface fields of moving nests, README.nest), the values are copied one
+   cell over, so nothing is smeared and the extremes are kept.  Between
+   shifts they lag the ground by up to half a cell.  The row or column
+   that leaves the domain goes to an archive (on processor 0, grown as
+   needed);  a row or column that enters takes the archive's values (if
+   the domain returns over ground it has crossed), else the initial
+   values.
+
+   The whole track (the archive plus the current domain) is written to
+   cm1out_swath.nc at each output time (the file is rewritten each time:
+   maxima, minima and totals since t = 0), on a ground-fixed grid:  xh, yh
+   (km) are the domain's coordinates at t = 0;  with ext_read = 1 also lat,
+   lon.  The global attribute domain_x1_x2_y1_y2 gives the domain's
+   current position (cell centres, km).  Variables:  rain, raincv
+   (cuparam >= 1), hail, sws, svs, sps, srs, sgs, sus, shs, for those
+   whose output_* is on.  The archive goes to cm1rst_swath_XXXXXX.dat with
+   each restart file (keep it with the restart files;  without it a
+   restart keeps only the track under the domain).  Restarts and any
+   number of processors give identical files.
+
+   With stretch_x or stretch_y >= 1 the ground-relative copies are
+   advected instead (CM1's original movesfc), and there is no
+   cm1out_swath.nc.
 
  output_coldpool - properties of surface-based cold pools:
 

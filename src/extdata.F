@@ -59,8 +59,9 @@
 
   private
   public :: ext_init, ext_write, ext_sfc_land, ext_sfc_soil, ext_terrain_init, ext_terrain_at,  &
-            ext_terrain_store
+            ext_terrain_store, ext_latlon
 
+  logical :: proj_set = .false.   ! setproj has been called (this processor)
   character(len=*), parameter :: extfile = 'cm1ext.nc'
   character(len=*), parameter, public :: ext_sndfile = 'input_sounding_ext'
 
@@ -1000,7 +1001,26 @@
       px1 = 0.0d0
       py1 = 0.0d0
       call lambert(la1,lo1,px1,py1)
+      proj_set = .true.
       end subroutine setproj
+
+!-----------------------------------------------------------------------
+!  Latitude, longitude of CM1 coordinates x,y (m;  the domain at t = 0,
+!  centred at ctrlat,ctrlon).  ok = .false. if the projection is not set
+!  (on processors other than the reading one, or without ext_read).
+
+      subroutine ext_latlon(x,y,lat,lon,ok)
+      real(8), intent(in) :: x,y
+      real(8), intent(out) :: lat,lon
+      logical, intent(out) :: ok
+      real(8) :: xc,yc
+      lat = 0.0d0
+      lon = 0.0d0
+      ok = proj_set
+      if( .not. ok ) return
+      call lambert(dble(ctrlat),dble(ctrlon),xc,yc)
+      call lambert_inv(x-0.5d0*dble(minx+maxx)+xc,y-0.5d0*dble(miny+maxy)+yc,lat,lon)
+      end subroutine ext_latlon
 
       subroutine lambert(lat,lon,x,y)
       real(8), intent(in) :: lat,lon

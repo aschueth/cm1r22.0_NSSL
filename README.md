@@ -37,6 +37,7 @@ features have their own READMEs.
 | [Fast spectral bin microphysics (FSBM-2)](#fast-spectral-bin-microphysics-fsbm-2) | `ptype = 60`, `&sbm_params` | `README.namelist` (sbm_params) | `tests/test_fsbm.py` | 6014f14 |
 | [Super-droplet microphysics (SCALE-SDM)](#super-droplet-microphysics-scale-sdm) | `ptype = 70`, `&sdm_params` | `README.namelist` (sdm_params) | `tests/test_sdm.py` | b3ea543 |
 | [Prescribed heat sources (tendency nudging)](#prescribed-heat-sources) | `&heat_params`, `toy.input` | `README.namelist` (heat_params) | `tests/test_heat.py` | b3bde79 |
+| [Ground-relative swaths of moving domains](#ground-relative-swaths-of-moving-domains) | `imove = 1` with `output_rain`, `output_sws`, … | `README.namelist` (param9) | `tests/test_swath.py` | — |
 | [External terrain, fixed or moving domain](#hrrr--wrf-initial-and-boundary-conditions) | `ext_terrain = 1`, or `2` with a DEM (with `imove = 1` to move) | `README.extdata` | `tests/test_terrain.py` | 972590a, c6c2a40, a8de71c, 4469e4b |
 
 **Reproducibility.** Every feature was tested to give bit-for-bit identical
@@ -215,6 +216,30 @@ stay fixed to the ground (`sfc_shift`): they shift by whole cells once the
 domain has moved a full cell, and uncovered cells are filled from the
 parent's or the external model's surface. Requires unstretched horizontal
 grids.
+
+## Ground-relative swaths of moving domains
+
+With `imove = 1`, the ground-relative swaths (`rain2`, `sws2`, `svs2`,
+`sps2`, `srs2`, `sgs2`, `sus2`, `shs2`, `hail2`) follow the ground by
+whole-cell shifts (`src/swath.F`), as the surface fields of moving nests
+do. They replace CM1's advection of these fields (`movesfc`), which
+smeared them, wore down their extremes, and lost everything that left the
+domain.
+
+- **Archive:** rows and columns that leave the domain are kept (on
+  processor 0) and come back if the domain returns over them.
+- **Whole track:** `cm1out_swath.nc`, rewritten at each output time, holds
+  the track since t = 0 on a ground-fixed grid (`xh`, `yh`, and `lat`,
+  `lon` with `ext_read`).
+- **Restarts:** the archive goes to `cm1rst_swath_XXXXXX.dat` with each
+  restart file. Restarts and 1 vs 4 processors are bit for bit.
+- **Accuracy:** values lag the ground by up to half a cell between shifts.
+  In the test (a supercell, domain moving 90 km on a 78 km domain), the
+  track holds all of the rain, and its extremes equal those of the
+  domain-relative swaths. The old scheme kept 83% of the rain and lowered
+  the vorticity and helicity maxima by 36% and 11%.
+- **Stretched grids:** with `stretch_x` or `stretch_y >= 1` the old
+  advection is still used.
 
 ## Tornado-chamber ("Fiedler chamber") options
 

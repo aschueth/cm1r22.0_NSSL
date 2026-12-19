@@ -58,6 +58,7 @@
       use tlm_module, only : dotlm,tlm_init,tlm_start,tlm_prepare
       use ib7_module, only : ib7_setup,ib7_update,ib7_damage,ib7_rst_write
       use heatsrc_module, only : heat_locx,heat_locy
+      use swath_module, only : swath_on,swath_init,swath_move,swath_write
       use ib_module, only : ibib,ieib,jbib,jeib,kbib,keib,kmaxib, &
                             ib_flx_init,init_immersed_boundaries
       use eddy_recycle, only : irecywe,irecysn,jrecywe,jrecysn,krecy,nrecy,do_recycle
@@ -3541,6 +3542,9 @@
       endif
 
 
+      ! moving domain:  ground-relative swaths (after a restart has been read)
+      call swath_init(domainlocx,domainlocy,xh,yh)
+
     !c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c!
     timeloop:  &
     DO WHILE( mtime.lt.timax )
@@ -4127,6 +4131,13 @@
         if(timestats.ge.1) time_misc=time_misc+mytime()
       ENDIF
 
+        ! moving domain:  ground-relative swaths follow the ground (whole-cell
+        ! shifts;  swath.F)
+      IF( dosolve .and. swath_on )THEN
+        call swath_move(domainlocx,domainlocy,rain,raincv,hail,sws,svs,sps,srs,sgs,sus,shs)
+        if(timestats.ge.1) time_swath=time_swath+mytime()
+      ENDIF
+
 
 
 
@@ -4443,6 +4454,9 @@
         print *,'  09832 '
         call stopcm1
       ENDIF  otype
+      ! moving domain:  the whole track of the ground-relative swaths
+      if( dowriteout .and. .not. noutcheck )  &
+        call swath_write(mtime,rain,raincv,hail,sws,svs,sps,srs,sgs,sus,shs)
       if( writeit )then
         nwrite=nwrite+1
         if(tapfrq.gt.0.0)then

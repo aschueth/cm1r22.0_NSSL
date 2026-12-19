@@ -188,7 +188,9 @@ Surface fields (sfcmodel >= 1):
   nest_sfc = 0) the uncovered cells copy their neighbours.  The shift
   replaces CM1's own (continuous, sfcmodel = 2-4 only) surface advection
   for these runs; it needs stretch_x = stretch_y = 0.  Accumulated
-  rainfall etc. ("swaths") are moved as before.
+  rainfall etc. ("swaths") follow the ground by the same whole-cell
+  shifts, with the whole track in cm1out_swath.nc (README.namelist,
+  output_shs).
 
 -------------------------------------------------------------------------
 Accuracy (tests/test_nest.py, 1 km supercell parent, 2400-3600 s):

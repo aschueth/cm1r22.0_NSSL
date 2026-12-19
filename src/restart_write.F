@@ -58,6 +58,7 @@
       use input
       use lsnudge_module
       use autotrans_module, only : X_kal,P_kal,X_lqg,autotrans_step
+      use swath_module, only : swath_restart_write
       use tlm_module, only : dotlm,nktlm,utlm,vtlm
       use fsbm_cm1, only : fsbm_tho,fsbm_qvo
       use sdm_cm1, only : sdm_restart_write
@@ -2023,6 +2024,10 @@
     ! super-droplet method (ptype = 70, mp_sdm.F):  the super-droplets go
     ! to their own file, cm1rst_sdm_XXXXXX.dat
     IF( imoist.eq.1 .and. ptype.eq.70 ) call sdm_restart_write(nrst)
+
+    ! moving domain:  the archive of ground-relative swaths, to
+    ! cm1rst_swath_XXXXXX.dat (swath.F)
+    call swath_restart_write(nrst)
 
     !...................................................................
 

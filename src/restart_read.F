@@ -88,6 +88,7 @@
       use tlm_module, only : dotlm,nktlm,utlm,vtlm,tlm_loaded
       use fsbm_cm1, only : fsbm_tho,fsbm_qvo
       use sdm_cm1, only : sdm_rstnum
+      use swath_module, only : swath_rstnum
       use goddard_module, only : consat,consat2
       use lfoice_module, only : lfoice_init
       use bc_module, only : bc2d
@@ -3494,6 +3495,8 @@
 !  cm1rst_sdm_XXXXXX.dat when the scheme starts (mp_sdm.F)
 
     IF( imoist.eq.1 .and. ptype.eq.70 ) sdm_rstnum = rstnum
+    ! moving domain:  the archive of ground-relative swaths (swath.F)
+    IF( imove.eq.1 ) swath_rstnum = rstnum
 
 !---------------------------------------------------------------
 !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc

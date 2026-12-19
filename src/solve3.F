@@ -136,6 +136,7 @@
       use mpi
 #endif
       use adv_routines, only : movesfc
+      use swath_module, only : swath_on
       use misclibs, only : setrho,calcuh
       use parcel_module, only : parcel_driver
       use lsnudge_module, only : lsnudge_maxlevels,lsnudge_nmax,lsnudge_count,lsnudgefac
@@ -811,11 +812,14 @@
 
 !--------------------------------------------------------------------
 !  Calculate surface "swaths."  Move surface (if necessary). 
+!  (a moving domain on a uniform grid:  the ground-relative copies,
+!   n = 2, follow the ground by whole-cell shifts, swath.F;  movesfc
+!   only with a stretched horizontal grid)
 !--------------------------------------------------------------------
 
     IF( output_rain.eq.1 )THEN
 
-      if(imove.eq.1.and.imoist.eq.1)then
+      if(imove.eq.1.and.imoist.eq.1.and..not.swath_on)then
         weps = 10.0*epsilon
         call movesfc(0.0,dt,weps,uh,vh,rain(ib,jb,2),dum1(ib,jb,1),dum1(ib,jb,2),dum1(ib,jb,3), &
                      reqs_s,sw31(1,1,1),sw32(1,1,1),se31(1,1,1),se32(1,1,1),               &
@@ -826,7 +830,7 @@
 
     IF( output_rain.eq.1 .and. cuparam.ge.1 )THEN
 
-      if(imove.eq.1.and.imoist.eq.1)then
+      if(imove.eq.1.and.imoist.eq.1.and..not.swath_on)then
         weps = 10.0*epsilon
         call movesfc(0.0,dt,weps,uh,vh,raincv(ib,jb,2),dum1(ib,jb,1),dum1(ib,jb,2),dum1(ib,jb,3), &
                      reqs_s,sw31(1,1,1),sw32(1,1,1),se31(1,1,1),se32(1,1,1),               &
@@ -837,7 +841,7 @@
 
     IF( output_hail.eq.1 )THEN
 
-      if(imove.eq.1.and.imoist.eq.1)then
+      if(imove.eq.1.and.imoist.eq.1.and..not.swath_on)then
         weps = 10.0*epsilon
         call movesfc(0.0,dt,weps,uh,vh,hail(ib,jb,2),dum1(ib,jb,1),dum1(ib,jb,2),dum1(ib,jb,3), &
                      reqs_s,sw31(1,1,1),sw32(1,1,1),se31(1,1,1),se32(1,1,1),               &
@@ -865,7 +869,7 @@
       enddo
       if(timestats.ge.1) time_swath=time_swath+mytime()
 
-      if(imove.eq.1)then
+      if(imove.eq.1.and..not.swath_on)then
         weps = 10.0*epsilon
         call movesfc(0.0,dt,weps,uh,vh,sws(ib,jb,2),dum1(ib,jb,1),dum1(ib,jb,2),dum1(ib,jb,3),  &
                      reqs_s,sw31(1,1,1),sw32(1,1,1),se31(1,1,1),se32(1,1,1),               &
@@ -950,7 +954,7 @@
   ENDIF
       if(timestats.ge.1) time_swath=time_swath+mytime()
 
-      if(imove.eq.1)then
+      if(imove.eq.1.and..not.swath_on)then
         weps = 1.0*epsilon
         call movesfc(-1000.0,dt,weps,uh,vh,svs(ib,jb,2),dum1(ib,jb,1),dum1(ib,jb,2),dum1(ib,jb,3), &
                      reqs_s,sw31(1,1,1),sw32(1,1,1),se31(1,1,1),se32(1,1,1),               &
@@ -976,7 +980,7 @@
       enddo
       if(timestats.ge.1) time_swath=time_swath+mytime()
 
-      if(imove.eq.1)then
+      if(imove.eq.1.and..not.swath_on)then
         weps = 1000.0*epsilon
         call movesfc(-200000.0,dt,weps,uh,vh,sps(ib,jb,2),dum1(ib,jb,1),dum1(ib,jb,2),dum1(ib,jb,3), &
                      reqs_s,sw31(1,1,1),sw32(1,1,1),se31(1,1,1),se32(1,1,1),               &
@@ -1003,7 +1007,7 @@
       enddo
       if(timestats.ge.1) time_swath=time_swath+mytime()
 
-      if(imove.eq.1)then
+      if(imove.eq.1.and..not.swath_on)then
         weps = 0.01*epsilon
         call movesfc(0.0,dt,weps,uh,vh,srs(ib,jb,2),dum1(ib,jb,1),dum1(ib,jb,2),dum1(ib,jb,3),  &
                      reqs_s,sw31(1,1,1),sw32(1,1,1),se31(1,1,1),se32(1,1,1),               &
@@ -1031,7 +1035,7 @@
       enddo
       if(timestats.ge.1) time_swath=time_swath+mytime()
 
-      if(imove.eq.1)then
+      if(imove.eq.1.and..not.swath_on)then
         weps = 0.01*epsilon
         call movesfc(0.0,dt,weps,uh,vh,sgs(ib,jb,2),dum1(ib,jb,1),dum1(ib,jb,2),dum1(ib,jb,3),  &
                      reqs_s,sw31(1,1,1),sw32(1,1,1),se31(1,1,1),se32(1,1,1),               &
@@ -1092,7 +1096,7 @@
       enddo
       if(timestats.ge.1) time_swath=time_swath+mytime()
 
-      if(imove.eq.1)then
+      if(imove.eq.1.and..not.swath_on)then
         weps = 10.0*epsilon
         call movesfc(-1000.0,dt,weps,uh,vh,sus(ib,jb,2),dum1(ib,jb,1),dum1(ib,jb,2),dum1(ib,jb,3), &
                      reqs_s,sw31(1,1,1),sw32(1,1,1),se31(1,1,1),se32(1,1,1),               &
@@ -1120,7 +1124,7 @@
       enddo
       if(timestats.ge.1) time_swath=time_swath+mytime()
 
-      if(imove.eq.1)then
+      if(imove.eq.1.and..not.swath_on)then
         weps = 100.0*epsilon
         call movesfc(0.0,dt,weps,uh,vh,shs(ib,jb,2),dum1(ib,jb,1),dum1(ib,jb,2),dum1(ib,jb,3),  &
                      reqs_s,sw31(1,1,1),sw32(1,1,1),se31(1,1,1),se32(1,1,1),               &

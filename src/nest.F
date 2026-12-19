@@ -65,7 +65,7 @@
             nest_write_step, nest_read_init, nest_ic, nest_ic2, nest_need,  &
             nest_fill_all, nest_ghost_u, nest_ghost_v, nest_ghost_w,  &
             nest_ghost_s, nest_bnd_uv, nest_relax, nest_refill,       &
-            nest_sfc_ic, nest_sfc_move, dem_sfc_ic
+            nest_sfc_ic, nest_sfc_move, dem_sfc_ic, shift2
 
   integer, parameter, public :: nv_w = 1, nv_tke = 2, nv_th = 3, nv_pi = 4, nv_q = 10
 
