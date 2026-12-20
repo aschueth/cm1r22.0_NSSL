@@ -57,7 +57,7 @@
           ! end_restart_write
       use input
       use lsnudge_module
-      use autotrans_module, only : X_kal,P_kal,X_lqg,autotrans_step
+      use autotrans_module, only : X_kal,P_kal,X_lqg,autotrans_step,lqg_t0
       use swath_module, only : swath_restart_write
       use tlm_module, only : dotlm,nktlm,utlm,vtlm
       use fsbm_cm1, only : fsbm_tho,fsbm_qvo
@@ -608,6 +608,7 @@
       call hdr_put(rstfile,'P_kal43',P_kal(4,3))
       call hdr_put(rstfile,'P_kal44',P_kal(4,4))
       call hdr_put(rstfile,'autotrans_step',autotrans_step)
+      call hdr_put(rstfile,'lqg_t0',lqg_t0)
       call hdr_put(rstfile,'domainlocx',domainlocx)
       call hdr_put(rstfile,'domainlocy',domainlocy)
       call hdr_put(rstfile,'cflmax',cflmax)

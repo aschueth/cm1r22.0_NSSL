@@ -5,8 +5,9 @@ MODULE autotrans_module
 ! (supercell), 2 (QLCS), 3 (tornado), or 4 (hurricane, untested), a Kalman
 ! filter estimates the storm's position and motion, and a linear-quadratic
 ! regulator (LQR) sets umove,vmove every time step to keep the storm near the
-! centre of the domain.  Settings (automove, lqg_sigv2, lqg_delta,
-! lqg_cp_frac, lqg_cp_floor):  README.namelist.  Search for "automove" to
+! centre of the domain, or a point offset from it (lqg_xoff, lqg_yoff).
+! Settings (automove, lqg_sigv2, lqg_delta, lqg_cp_frac, lqg_cp_floor,
+! lqg_xoff, lqg_yoff):  README.namelist.  Search for "automove" to
 ! find the hooks in the rest of the code.  Each step writes one row to
 ! cm1out_lqg.csv (nothing is printed to the log).
 !~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -67,6 +68,8 @@ logical, public :: restarted_autotrans = .false.
 integer, public :: autotrans_step = 0      ! used to be called counter
 double precision, public, dimension(4,1) :: X_kal = 0.0d0, X_lqg = 0.0d0
 real, public, dimension(4,4) :: P_kal = 0.0
+! model time (s) at the start of tracking (the target ramp, lqg_offramp)
+double precision, public :: lqg_t0 = 0.0d0
 ! ground-relative base-state winds (u0,v0 before umove,vmove are subtracted;
 ! set in base.F)
 real, public, allocatable, dimension(:,:,:) :: u0_gr,v0_gr
@@ -151,7 +154,12 @@ CONTAINS
   real, dimension(nx) :: xmean
   real, dimension(nx) :: xc   ! x of the cell centres (whole domain)
   real, dimension(ny) :: yc   ! y of the cell centres (whole domain)
-  real :: xdc, ydc            ! centre of the domain
+  real :: xdc, ydc            ! target:  centre of the domain + lqg_xoff,lqg_yoff
+  real :: udc, vdc            ! velocity of the target (relative to the domain)
+  real :: xcen, ycen          ! centre of the domain
+  real :: framp, dframp       ! target ramp (0 to 1) and its rate (1/s)
+  double precision :: sramp
+  double precision, parameter :: pid = 3.14159265358979323846d0
   integer :: idx
   real :: vtmax, rtmax, ppmin
   logical :: have_obs         ! is there an observation on this step?
@@ -222,8 +230,55 @@ CONTAINS
   obsint = tor_obsint
   if( automove.eq.4 ) obsint = hur_obsint
 
-  xdc = 0.5*(xfref(1)+xfref(nx+1))
-  ydc = 0.5*(yfref(1)+yfref(ny+1))
+  ! the target position of the storm (relative to the domain):  the centre
+  ! of the domain, moved by lqg_xoff,lqg_yoff (automove = 2:  x only).  The
+  ! offset is ramped in over lqg_offramp s from the start of tracking (lqg_t0,
+  ! in the restart files):  framp = (1-cos(pi*s))/2, s = (mtime-lqg_t0)/
+  ! lqg_offramp, so the target starts at the centre (where the storm is
+  ! expected) and its velocity udc,vdc starts and ends at zero.  The target
+  ! is also the first guess of the storm's position and the observation when
+  ! no storm is found.
+  xcen = 0.5*(xfref(1)+xfref(nx+1))
+  ycen = 0.5*(yfref(1)+yfref(ny+1))
+  if( autotrans_step.eq.0 )then
+    lqg_t0 = mtime
+    if( automove.ne.2 )then
+      xdc = xcen + lqg_xoff
+      ydc = ycen + lqg_yoff
+    else
+      xdc = xcen + lqg_xoff
+      ydc = ycen
+    endif
+    if( xdc.le.xfref(1) .or. xdc.ge.xfref(nx+1) .or.  &
+        ydc.le.yfref(1) .or. ydc.ge.yfref(ny+1) .or. lqg_offramp.lt.0.0 )then
+      if( myid.eq.0 )then
+        print *
+        print *,'  automove:  the target (domain centre + lqg_xoff,lqg_yoff) must be inside the'
+        print *,'  domain, and lqg_offramp >= 0'
+        print *,'    lqg_xoff,lqg_yoff,lqg_offramp = ',lqg_xoff,lqg_yoff,lqg_offramp
+        print *
+      endif
+      call stopcm1
+    endif
+  endif
+  framp = 1.0
+  dframp = 0.0
+  if( lqg_offramp.gt.0.0 )then
+    sramp = (mtime-lqg_t0)/dble(lqg_offramp)
+    if( sramp.lt.1.0d0 )then
+      sramp = max(sramp,0.0d0)
+      framp  = real( 0.5d0*(1.0d0-cos(pid*sramp)) )
+      dframp = real( 0.5d0*pid*sin(pid*sramp)/dble(lqg_offramp) )
+    endif
+  endif
+  xdc = xcen + lqg_xoff*framp
+  udc = lqg_xoff*dframp
+  ydc = ycen
+  vdc = 0.0
+  if( automove.ne.2 )then
+    ydc = ycen + lqg_yoff*framp
+    vdc = lqg_yoff*dframp
+  endif
 
   ! for the situation where we are restarting a cooked boundary layer equation and starting autotrans on a restart but with no storm existing
   if (autotrans_step .eq. 0) then
@@ -287,7 +342,7 @@ CONTAINS
         H_kalman(1,1) = 1.0
         H_kalman(2,2) = 1.0
 
-        !-- Initial state estimate:  the storm at the centre of the domain ----
+        !-- Initial state estimate:  the storm at the target -----------------
         X_kalman      = 0.0
         X_kalman(1,1) = xdc
         X_kalman(2,1) = ydc
@@ -463,7 +518,7 @@ CONTAINS
 
         !If there is no UH greater than threshold, or the (unsmoothed) UH in
         !the window is everywhere below uh_obs_min, then the observation is
-        !the center of the domain
+        !the target (the center of the domain + lqg_xoff,lqg_yoff)
         obs_aux1 = smth_thresh
         obs_aux2 = Weights
         obs_aux3 = uh_wmax
@@ -511,7 +566,7 @@ call MPI_BCAST(Z_kalman,2,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,mpierr)! send ob
       obs_aux2 = rtmax
       obs_aux3 = ppmin
       IF( obs_ok.lt.0.5 )THEN
-        ! no cyclonic circulation:  the observation is the centre of the domain
+        ! no cyclonic circulation:  the observation is the target
         wcx = xdc
         wcy = ydc
       ENDIF
@@ -542,11 +597,14 @@ call MPI_BCAST(Z_kalman,2,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,mpierr)! send ob
 
       !positional and velocity error between the reference frame and the state estimation
       E_LQR = X_LQR - X_kalman
-      ! the target is the storm at the centre of the domain (xdc,ydc;  not 0
-      ! with iorigin = 1):  X_LQR, the domain's displacement, follows the
-      ! storm position relative to the centre
+      ! the target is the storm at xdc,ydc (the centre of the domain, not 0
+      ! with iorigin = 1, + lqg_xoff,lqg_yoff):  X_LQR, the domain's
+      ! displacement, follows the storm position relative to the target
       E_LQR(1,1) = E_LQR(1,1) + xdc
       E_LQR(2,1) = E_LQR(2,1) + ydc
+      ! (and the domain's velocity follows the storm's less the target's)
+      E_LQR(3,1) = E_LQR(3,1) + udc
+      E_LQR(4,1) = E_LQR(4,1) + vdc
 
       !acceleration calculated by the LQR controller needed to optimally reduce the error e
       U_LQR = matmul(-K_LQR,E_LQR)
@@ -651,7 +709,7 @@ call MPI_BCAST(Z_kalman,2,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,mpierr)! send ob
         obs_aux2 = cp_threshold
         IF( idx.eq.0 )THEN
           ! no column meets the cold-pool threshold:  the observation is the
-          ! centre of the domain (as for the supercell case without UH)
+          ! target (as for the supercell case without UH)
           Z_kalman_1d(1,1) = xdc + X_LQR_1d(1,1)
         ELSE
           Z_kalman_1d(1,1) = 0.5 * (xfref(idx) + xfref(idx+1)) + X_LQR_1d(1,1)
@@ -675,8 +733,9 @@ call MPI_BCAST(Z_kalman_1d,1,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,mpierr)! send
       ! End of Kalman filter calculations
 
       E_LQR_1d = X_LQR_1d - X_kalman_1d
-      ! (relative to the centre of the domain, as for the 2D controller)
+      ! (relative to the target, as for the 2D controller)
       E_LQR_1d(1,1) = E_LQR_1d(1,1) + xdc
+      E_LQR_1d(2,1) = E_LQR_1d(2,1) + udc
 
       U_LQR_1d = matmul(-K_LQR_1d,E_LQR_1d)
 

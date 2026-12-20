@@ -773,8 +773,9 @@
 
  automove - LQG storm-centering (src/autotrans.F):  with imove=1, change
             umove,vmove every time step to keep a storm near the domain
-            centre.  A Kalman filter estimates the storm's position and
-            motion from an observation each step (every 0.5 s for 3,
+            centre (or lqg_xoff,lqg_yoff from it).  A Kalman filter
+            estimates the storm's position and motion from an
+            observation each step (every 0.5 s for 3,
             every 60 s for 4), and a linear-quadratic
             regulator (LQR) sets the domain motion.  Starts on the 5th
             time step.
@@ -783,7 +784,7 @@
                   1 = supercell:  2D tracking of the centroid of 2-5 km
                       updraft helicity (smoothed with a 5 km Gaussian;
                       values above the 99.75th percentile, within 10 km of
-                      the estimated position; the domain centre if there
+                      the estimated position; the target (lqg_xoff) if there
                       are none, or if the unsmoothed UH within 10 km is
                       everywhere below 100 m2/s2).  Tracking starts with
                       umove,vmove = 2/3 of the 0-6 km mean wind.  Needs
@@ -793,14 +794,14 @@
                       the cold pool:  the easternmost column, within 10 km
                       of the predicted position, where the y-mean theta'
                       at the lowest level, relative to the eastern edge,
-                      is at or below the threshold (the domain centre if
+                      is at or below the threshold (the target if
                       no column is that cold).  The threshold is -4 K, or
                       relative to the cold pool's strength (lqg_cp_frac)
                   3 = tornado:  2D tracking of the point with the largest
                       azimuthally averaged tangential wind (radius < 500 m,
                       lowest 200 m) within 500 m of the minimum pressure
                       perturbation at the lowest level, anywhere in the
-                      domain (the domain centre if there is no cyclonic
+                      domain (the target if there is no cyclonic
                       circulation).  For idealized vortices on fine grids:
                       the radius of maximum wind must be < 500 m and dx much
                       smaller (there are no points to average for dx above
@@ -867,6 +868,27 @@
              forms is not tracked (the domain centre is used until a
              column is at least this cold).
              Default:  0.2
+
+ lqg_xoff, lqg_yoff - automove:  where to keep the storm (m), relative to
+             the centre of the domain (automove = 2:  lqg_xoff only), e.g.
+             lqg_xoff = -20000 keeps a storm moving east 20 km west of the
+             centre, with more room ahead of it.  The target must be in the
+             domain;  keep it at least 10 km plus the storm's size from the
+             edges (the search windows are 10 km).
+             Default:  0.0, 0.0
+
+ lqg_offramp - automove with lqg_xoff or lqg_yoff:  time (s) over which the
+             target moves from the domain centre to the offset, starting
+             when tracking starts (t = 0, or the restart that turns
+             automove on).  It moves as (1-cos(pi*t/lqg_offramp))/2, so
+             the domain's speed changes smoothly, by at most
+             (pi/2)*offset/lqg_offramp (17 m/s for 20 km over 1800 s);  a
+             longer ramp gives a smaller change.  The storm should start at
+             the domain centre.  0 = no ramp:  the target is at the offset
+             from the start, and the storm must start there (within the
+             10 km search window).  Restart files keep the start time, so
+             a restart in the middle of the ramp continues it.
+             Default:  1800.0
 
  iptra - Integrate passive fluid tracer? (0=no, 1=yes)
 

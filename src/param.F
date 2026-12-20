@@ -233,6 +233,9 @@
       lqg_delta = (/   1.4 ,   4.150867 ,   4.150867 ,   4.150867 /)
       lqg_cp_frac  = 0.0   ! automove = 2:  0 = fixed -4 K threshold
       lqg_cp_floor = 0.2   ! automove = 2:  smallest threshold magnitude (K)
+      lqg_xoff = 0.0       ! target storm position relative to the domain
+      lqg_yoff = 0.0       ! centre (m)
+      lqg_offramp = 1800.0 ! time (s) to move the target from the centre
       read(20,nml=param2,end=702)
 702   continue
       rewind(20)
@@ -468,6 +471,9 @@
       call MPI_BCAST(lqg_delta,4,MPI_REAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(lqg_cp_frac ,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(lqg_cp_floor,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(lqg_xoff,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(lqg_yoff,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(lqg_offramp,1,MPI_REAL,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(iptra    ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(npt      ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(pdtra    ,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
@@ -3465,6 +3471,9 @@
       if(dowr) write(outfile,*) 'lqg_delta =',lqg_delta
       if(dowr) write(outfile,*) 'lqg_cp_frac  =',lqg_cp_frac
       if(dowr) write(outfile,*) 'lqg_cp_floor =',lqg_cp_floor
+      if(dowr) write(outfile,*) 'lqg_xoff  =',lqg_xoff
+      if(dowr) write(outfile,*) 'lqg_yoff  =',lqg_yoff
+      if(dowr) write(outfile,*) 'lqg_offramp =',lqg_offramp
       if(dowr) write(outfile,*) 'iptra     =',iptra
       if(dowr) write(outfile,*) 'npt       =',npt
       if(dowr) write(outfile,*) 'pdtra     =',pdtra

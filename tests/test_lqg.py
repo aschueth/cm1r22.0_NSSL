@@ -32,6 +32,15 @@ cases:
            dx = 1 km, 4 h):  fixed -4 K (lqg_cp_frac = 0) vs relative
            (lqg_cp_frac = 0.3)
 
+    target automove with a target away from the domain centre (lqg_xoff,
+           lqg_yoff, lqg_offramp).  3rd argument:  a build without them
+           (with its namelist.input next to it).  The default (no offset)
+           is bit-identical to it for automove = 1 and 2;  automove = 1 with
+           the target 20 km west and 10 km south of the centre, ramped in
+           over 1800 s:  the storm ends at the target;  restarts (binary and
+           netcdf) in the middle of the ramp reproduce the full run;
+           automove = 2 (QLCS) with the target 10 km west
+
 (1 vs 2 processors are not compared:  stock CM1 r22 differs between them
 for this case even with automove = 0.)
 """
@@ -183,5 +192,63 @@ if __name__ == "__main__":
             j, i = np.unravel_index(np.argmax(z), z.shape)
             print("t=%5.0f  obs_ok %s vt %6.2f r %5.0f   obs (%6.2f,%6.2f) km   max zvort(k=1) %.4f at (%6.2f,%6.2f) km" % (
                 t, r["obs_ok"], float(r["obs_aux1"]), float(r["obs_aux2"]), xo, yo, z[j, i], xf[i], yf[j]))
+    elif case == "target":
+        base_exe = sys.argv[3]
+        base_nml = os.path.join(os.path.dirname(base_exe), "namelist.input")
+        ok = True
+        # 1. no offset:  bit-identical to the build without it
+        for am, extra in ((1, {}), (2, QLCS)):
+            s = dict(BASE, automove=am, timax=1800.0, **extra)
+            run("lqg_tg0_new_a%d" % am, exe(np_), s, np=np_)
+            run("lqg_tg0_old_a%d" % am, base_exe, s, np=np_, namelist=base_nml)
+            for f in sorted(glob.glob(os.path.join(RUNS, "lqg_tg0_new_a%d" % am, "cm1out_*.nc"))):
+                ok &= compare("lqg_tg0_new_a%d" % am, "lqg_tg0_old_a%d" % am, os.path.basename(f)) == 0.0
+        # 2. supercell, target 20 km west and 10 km south of the centre
+        XO, YO, TR = -20000.0, -10000.0, 1800.0
+
+        def target(t, t0, off):
+            sr = np.clip((t - t0) / TR, 0.0, 1.0)
+            return off * 0.5 * (1.0 - np.cos(np.pi * sr))
+
+        s = dict(BASE, automove=1, lqg_xoff=XO, lqg_yoff=YO, lqg_offramp=TR, timax=7200.0, tapfrq=900.0)
+        run("lqg_tg_sc", exe(np_), s, np=np_)
+        run("lqg_tg_sc0", exe(np_), dict(s, lqg_xoff=0.0, lqg_yoff=0.0), np=np_)
+        t, x = lqg_series("lqg_tg_sc")
+        t0 = t[0]
+        rx = x["X_kal11"] - x["X_lqg11"]
+        ry = x["X_kal21"] - x["X_lqg21"]
+        for i in range(0, len(t), 10):
+            print("t=%5.0f  storm rel. to domain (%7.0f,%7.0f)  target (%7.0f,%7.0f)   umove,vmove (%5.2f,%5.2f)" % (
+                t[i], rx[i], ry[i], target(t[i], t0, XO), target(t[i], t0, YO), x["X_lqg31"][i], x["X_lqg41"][i]))
+        t_, x0 = lqg_series("lqg_tg_sc0")
+        for tag, xx in (("offset", x), ("no offset", x0)):
+            du = np.abs(np.diff(xx["X_lqg31"])).max()
+            dv = np.abs(np.diff(xx["X_lqg41"])).max()
+            print("%-9s  largest change of umove,vmove between stats times:  %.2f, %.2f m/s" % (tag, du, dv))
+        late = t >= t0 + TR + 1800.0
+        ex = np.abs(rx[late] - XO).max()
+        ey = np.abs(ry[late] - YO).max()
+        print("after the ramp + 1800 s:  largest distance of the storm from the target  x %.0f m  y %.0f m" % (ex, ey))
+        good = ex < 4000.0 and ey < 4000.0
+        print("track:", "PASS" if good else "FAIL")
+        ok &= good
+        # 3. restarts in the middle of the ramp
+        for fmt in (1, 2):
+            s = dict(BASE, automove=1, lqg_xoff=XO, lqg_yoff=YO, lqg_offramp=TR, timax=2400.0,
+                     tapfrq=600.0, rstfrq=1200.0, restart_format=fmt)
+            full, rst = "lqg_tg_full_f%d" % fmt, "lqg_tg_rst_f%d" % fmt
+            run(full, exe(np_), s, np=np_)
+            run(rst, exe(np_), dict(s, irst=1, rstnum=1), np=np_, restart_from=full)
+            for b in ("cm1out_t000004.nc", "cm1out_t000005.nc"):
+                ok &= compare(full, rst, b) == 0.0
+        # 4. QLCS, target 10 km west of the centre
+        s = dict(BASE, automove=2, lqg_xoff=-10000.0, lqg_offramp=TR, timax=5400.0, **QLCS)
+        run("lqg_tg_qlcs", exe(np_), s, np=np_)
+        t, x = lqg_series("lqg_tg_qlcs")
+        rx = x["X_kal11"] - x["X_lqg11"]
+        for i in range(0, len(t), 10):
+            print("t=%5.0f  cold-pool edge rel. to domain %7.0f  target %7.0f   umove %5.2f" % (
+                t[i], rx[i], target(t[i], t[0], -10000.0), x["X_lqg31"][i]))
+        print("ALL PASS" if ok else "SOME FAILED (see above)")
     else:
         raise SystemExit(__doc__)

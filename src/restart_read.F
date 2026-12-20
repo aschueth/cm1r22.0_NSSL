@@ -84,7 +84,7 @@
           ! end_restart_read
       use input
       use lsnudge_module
-      use autotrans_module, only : X_kal,P_kal,X_lqg,autotrans_step
+      use autotrans_module, only : X_kal,P_kal,X_lqg,autotrans_step,lqg_t0
       use tlm_module, only : dotlm,nktlm,utlm,vtlm,tlm_loaded
       use fsbm_cm1, only : fsbm_tho,fsbm_qvo
       use sdm_cm1, only : sdm_rstnum
@@ -735,6 +735,7 @@
       call hdr_get(rstfile,P_kal(4,3))
       call hdr_get(rstfile,P_kal(4,4))
       call hdr_get(rstfile,autotrans_step)
+      call hdr_get(rstfile,lqg_t0)
       call hdr_get(rstfile,domainlocx)
       call hdr_get(rstfile,domainlocy)
       call hdr_get(rstfile,cflmax)
@@ -1189,6 +1190,7 @@
       call MPI_BCAST(X_lqg,4,MPI_DOUBLE_PRECISION  ,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(P_kal,16,MPI_REAL             ,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(autotrans_step,1,MPI_INTEGER  ,0,MPI_COMM_WORLD,ierr)
+      call MPI_BCAST(lqg_t0,1,MPI_DOUBLE_PRECISION  ,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(domainlocx  ,1,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(domainlocy  ,1,MPI_DOUBLE_PRECISION,0,MPI_COMM_WORLD,ierr)
       call MPI_BCAST(cflmax ,1,MPI_REAL            ,0,MPI_COMM_WORLD,ierr)

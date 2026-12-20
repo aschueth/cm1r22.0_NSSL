@@ -189,8 +189,12 @@ steady-state closed-form gains:
 | 3 | Tornado: maximum azimuthal-mean wind near the pressure minimum |
 | 4 | Hurricane (untested) |
 
-Tuning is per mode, with `lqg_sigv2(4)` and `lqg_delta(4)`. The state is
-kept in restart files, and per-step diagnostics go to `cm1out_lqg.csv`.
+Tuning is per mode, with `lqg_sigv2(4)` and `lqg_delta(4)`. The storm is
+kept at the domain centre, or at `lqg_xoff`/`lqg_yoff` (m) from it: the
+target slides there from the centre over `lqg_offramp` s (default 1800)
+after tracking starts, so the storm can start at the centre (a warm
+bubble, or `ctrlat`/`ctrlon` on the storm) and the domain changes speed
+gently. The state is kept in restart files, and per-step diagnostics go to `cm1out_lqg.csv`.
 `umovesfc`/`vmovesfc` and r22's `do_adapt_move` were removed.
 
 ## Zarr output with ZFP compression
